@@ -1,0 +1,29 @@
+# Slack app for the front-door agent. Create it at https://api.slack.com/apps
+# -> Create New App -> From a manifest -> pick your workspace -> paste this (YAML tab).
+#
+# Socket Mode lets the agent hear a new message in the team channel within seconds, without
+# a public web address. After creating the app, make its app-level token by hand:
+# Basic Information -> App-Level Tokens -> Generate, with the scope connections:write.
+# If you do not want that, set socket_mode_enabled to false and delete the
+# event_subscriptions block; the agent then notices messages on its next 15-minute check.
+display_information:
+  name: AI Team Front Door
+  description: Front-door agent. Posts triage notices and status.
+features:
+  bot_user:
+    display_name: Front Door
+    always_online: false
+oauth_config:
+  scopes:
+    bot:
+      - chat:write        # post in channels the bot was invited to
+      - groups:history    # read messages in private channels the bot was invited to
+      - groups:read       # see basic details of those private channels
+      - reactions:write   # add an emoji reaction, for example to mark a message as seen
+settings:
+  event_subscriptions:
+    bot_events:
+      - message.groups    # a message was posted in a private channel the bot is in
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false

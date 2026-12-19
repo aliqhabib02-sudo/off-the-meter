@@ -1,0 +1,32 @@
+{
+  "owner_name": "Sam",
+  "front_door_name": "Scout",
+  "back_office_name": "Claude",
+  "timezone": "Europe/London",
+  "id_prefix": "ACT",
+  "slack_channel_name": "ai-team",
+  "slack_channel_id": "",
+  "slack_owner_user_id": "",
+  "back_office_trigger_id": "",
+  "schedules": {
+    "back_office_sweeps": "37 8,13,18 * * *",
+    "weekly_sort": "43 7 * * 1"
+  },
+  "areas": [
+    {
+      "name": "Clients",
+      "color": "blue",
+      "projects": [
+        { "name": "Client A", "what": "Work for the client Client A", "source": "WhatsApp group Client A" }
+      ]
+    },
+    {
+      "name": "Internal",
+      "color": "orange",
+      "projects": [
+        { "name": "Internal general", "what": "Internal work that fits no other project", "source": "" },
+        { "name": "AI team", "what": "How the agents work: rules, Notion, Slack, scheduled tasks", "source": "" }
+      ]
+    }
+  ]
+}

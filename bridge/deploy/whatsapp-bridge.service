@@ -1,0 +1,64 @@
+# systemd --user unit for the read-only WhatsApp bridge.
+#
+#   mkdir -p ~/.config/systemd/user ~/.config/whatsapp-bridge
+#   cp deploy/whatsapp-bridge.service ~/.config/systemd/user/
+#   install -m 600 .env.example ~/.config/whatsapp-bridge/env     # then set WA_MCP_TOKEN and WA_MCP_DATA
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now whatsapp-bridge
+#   loginctl enable-linger "$USER"                                # keep it running without a login session
+#
+# Adjust WorkingDirectory and the node path in ExecStart to where they really are
+# (`command -v node`); systemd does not read your shell's PATH.
+#
+# Behind an HTTP proxy: put WA_MCP_PROXY=1 and HTTPS_PROXY=... in that same env
+# file, not in this unit (unit files are world-readable; the address may hold a
+# password). See "Behind a proxy" in the README.
+#
+# Optional, stronger confinement (read-only file system outside the data
+# directory, system-call filter): see deploy/whatsapp-bridge.hardening.conf.
+
+[Unit]
+Description=WhatsApp bridge (read-only mirror to SQLite)
+After=network-online.target
+Wants=network-online.target
+# At most 5 starts in 10 minutes, then stay down until someone looks.
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=%h/whatsapp-mcp-hardened
+EnvironmentFile=%h/.config/whatsapp-bridge/env
+Environment=WA_MCP_NO_DOTENV=1
+ExecStart=/usr/bin/node src/bridge.js
+
+# The bridge reconnects by itself with backoff while it is running. systemd only
+# restarts it after a crash, and never after exit status 78, which means
+# "needs a person": no token, not linked, logged out, banned, a client version
+# WhatsApp rejects and the bridge could not replace by itself, session replaced,
+# damaged database, or a second copy already running. Anything else that
+# restarts this service (a watchdog, a timer) has to leave it alone after status
+# 78 as well: restarting a logged-out, banned or rejected bridge only repeats a
+# login WhatsApp has already refused.
+# The bridge writes its status lines to stderr (the journal) and nothing to
+# stdout. Anything a dependency might print on stdout is discarded.
+StandardOutput=null
+StandardError=journal
+
+Restart=on-failure
+RestartSec=60
+RestartPreventExitStatus=78
+TimeoutStopSec=20
+
+UMask=0077
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+# TCP/IP and local sockets only: no raw packets, no netlink.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=default.target

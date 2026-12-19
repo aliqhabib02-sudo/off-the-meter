@@ -1,0 +1,11 @@
+# a person's own setup: names, IDs and the filled-in prompts. Never commit these.
+config.json
+ids.json
+rendered/
+
+# local noise
+__pycache__/
+*.pyc
+node_modules/
+.DS_Store
+.env

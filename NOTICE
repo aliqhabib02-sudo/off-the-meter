@@ -1,0 +1,22 @@
+off-the-meter
+
+Credits
+
+  The WhatsApp bridge in bridge/ started as a fork of whatsapp-mcp by Nelson
+  (https://github.com/nelcolon/whatsapp-mcp, MIT License), taken at commit f695dcc.
+  It has since been rewritten to be read-only and hardened; what changed and why is in
+  bridge/SECURITY.md. The original copyright notice is kept in bridge/LICENSE and in
+  the LICENSE file at the top of this repository.
+
+  The bridge connects to WhatsApp with Baileys
+  (https://github.com/WhiskeySockets/Baileys, MIT License), an open-source
+  implementation of the WhatsApp Web protocol, and serves its tools with the
+  Model Context Protocol TypeScript SDK
+  (https://github.com/modelcontextprotocol/typescript-sdk, MIT License).
+  Exact dependency versions are pinned in bridge/package-lock.json.
+
+Not affiliated
+
+  This project is not affiliated with, endorsed by or sponsored by WhatsApp, Meta,
+  Anthropic, Notion or Slack. Their names are used only to say what the software
+  connects to. "Claude" and "Claude Code" are products of Anthropic.

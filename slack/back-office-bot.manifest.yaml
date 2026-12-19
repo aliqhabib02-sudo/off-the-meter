@@ -1,0 +1,20 @@
+# Slack app for the back-office agent. Create it at https://api.slack.com/apps
+# -> Create New App -> From a manifest -> pick your workspace -> paste this (YAML tab).
+display_information:
+  name: AI Team Back Office
+  description: Back-office agent. Posts the status of work on action items.
+features:
+  bot_user:
+    display_name: Back Office
+    always_online: false
+oauth_config:
+  scopes:
+    bot:
+      - chat:write        # post in channels the bot was invited to
+      - groups:history    # read messages in private channels the bot was invited to
+      - groups:read       # see basic details of those private channels
+      - reactions:write   # add an emoji reaction, for example to mark a message as seen
+settings:
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false
