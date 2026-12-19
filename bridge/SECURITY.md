@@ -9,7 +9,8 @@ and which test proves each point. Then the same for this fork's own first versio
 the one deliberate exception to "never sends" that the owner asked for after `bd4982a`: a
 request to the account's own phone for a copy of a message this device could not read.
 Last, an opt-in way to reach WhatsApp through an HTTP proxy, for a machine with no other
-way out. Run `npm test` to check all of it; nothing in the test suite contacts WhatsApp or
+way out. Then what keeps a refused login from being repeated, and the keeper for machines without
+a usable service manager. Run `npm test` to check all of it; nothing in the test suite contacts WhatsApp or
 any other host.
 
 ## Findings in upstream and their fixes
@@ -274,6 +275,67 @@ The throwaway certificates under `test/fixtures/` exist so the tests can stand i
 WhatsApp's TLS on this machine. The authority's private key was deleted when they were
 made; nothing outside the tests trusts them, and the tests check that the bridge does not.
 
+## A refused login is not repeated (v0.7.0)
+
+Exit status 78 and `RestartPreventExitStatus=78` stop a service manager from restarting a
+bridge WhatsApp has refused. That holds only for as long as the manager remembers. On a
+machine that is rebuilt or restarted on a schedule, whatever starts the bridge next would
+send the same login again, hour after hour: the pattern that turns a restriction into a
+ban. So the bridge keeps the refusal itself, where it survives.
+
+| Claim | How | Test |
+|---|---|---|
+| A refusal by WhatsApp (403, 405, 411, 440, 500) is noted before the bridge exits. | `onFatal` writes `refused.json` in the data directory (0600, written whole): the code, the time, the bridge's fixed sentence, and the `WA_MCP_WA_VERSION` in force. Nothing about the account, a chat or a message. If the note cannot be written whole, an empty one is left, which holds like one that cannot be read. | `test/daemon.test.js` (each code; the file's keys, mode and content), `test/refusal.test.js` |
+| Only what WhatsApp said counts as a refusal. | The library reports a failure of the WebSocket, TLS or the proxy tunnel in its own wrapper, with status 500 for anything it does not recognise. `transportFailure` (wa.js) tells these from WhatsApp's answers by that wrapper; they reconnect with backoff and note nothing. An HTTP 4xx answer to the connection itself stops the bridge (78), said as what it is, with no note and the credentials untouched. | `test/transport.test.js` (the pinned library, the bridge's tunnel, a stand-in proxy answering 407, 403, hanging up, absent, or opening TLS), `test/reconnect.test.js`, `test/daemon.test.js` |
+| A rejected client version is not announced twice, even if the bridge is stopped mid-lookup. | The 405 is noted when it arrives, marked `pending`, with the version that was rejected. A start that finds it makes no login: it asks `web.whatsapp.com` first, and logs in only with a different version. Accepted: the note goes. Refused as well, the same version named, or the lookup switched off: the note stops being pending and holds. | `test/daemon.test.js` (four starts stopped mid-lookup: one login in all; then each ending), `test/reconnect.test.js` |
+| While the note is there, no start contacts WhatsApp. | The check comes after the token and the data directory and before the lock, the database and the socket. The start ends with status 78 and says what was refused and what allows a start. | `test/daemon.test.js` (three further starts per code: no socket, no lookup, no outbound attempt; the note keeps its first time) |
+| Only a person ends it. | `npm run acknowledge` removes the note and contacts nobody. It runs before the token and proxy checks, so it works from any shell; it names the data directory it acted on, creates none, and does not say "acknowledged" unless the note is gone. A login WhatsApp accepts removes the note. For 405 alone, a changed `WA_MCP_WA_VERSION` releases it, because that is the fix the message asks for. | `test/daemon.test.js`, `test/refusal.test.js` |
+| A note that cannot be read still holds. | Unreadable, damaged or not what the bridge wrote: treated as a refusal of unknown kind; none of the file is printed. | `test/daemon.test.js`, `test/refusal.test.js` |
+| Nothing else is held. | A dropped connection, a connection that could not be made (proxy, TLS, no route), a stop by signal, a bad setting and a logged-out session (401: the credentials are set aside, so the next start finds no link and stops before the network) leave no note. Linking is never held back, and giving up on it changes nothing on record. | `test/daemon.test.js` |
+
+## The keeper (`deploy/keeper.mjs`), for machines without a usable service manager
+
+It is the unit file as a program: start detached, restart after a crash (60 s; after 5
+starts in 10 minutes, down until someone has looked), not after 78, one bridge at a time.
+It is outside `src/` on purpose: nothing in `src/` may start a program
+(`test/readonly.test.js`), and the bridge does not depend on it: the bridge writes its own
+log lines, and a keeper that is killed takes nothing with it.
+
+| Claim | How | Test (`test/keeper.test.js`, against a stand-in that serves the real signed status route) |
+|---|---|---|
+| It opens no network connection and reads neither the database nor the session keys. | Its only question to the bridge is `src/status.js` on 127.0.0.1, signed like the MCP server's. Of the answer it keeps five fields; the account's identity is dropped. | output, log and records scanned for the token, proxy addresses and the stand-in's account id and name |
+| The bridge gets a clean environment, and all of its settings or none. | The `WA_MCP_*` settings of the environment file, the proxy address (only with `WA_MCP_PROXY=1`), and `PATH HOME LANG LC_ALL TZ TMPDIR`. Nothing else of the calling run reaches a process that outlives it. The file is read strictly: a line that is not `NAME=value`, or a value with a control character, stops `ensure` with the line's number or the variable's name and nothing of its content, so the blocklist cannot be dropped in silence. A relative `WA_MCP_DATA` means the same directory to every command. | the stand-in records the names it was given; a file with Windows line endings; three files that must be refused |
+| The proxy address is never written anywhere. | It travels in the process environment only, as from a shell. The calling run's own address wins over the environment file's. Addresses are compared by a hash that stays in memory. | same scan; the stand-in's view of the address per start |
+| A refused login is not retried, and neither is any other 78 on the same boot. | `ensure` reads the bridge's note and starts nothing until `keeper.mjs acknowledge` (the same step as `npm run acknowledge`, for the data directory the environment file names). Any other 78 is recorded with the boot it happened in and held until `clear`; on a restarted machine there is one new try, which ends before the network if the cause is still there. A record of the hold that cannot be read holds too. | each case, with three further `ensure` calls |
+| A bridge that keeps falling over is not kept logging in. | 5 starts in 10 minutes and the keeper records a hold like the one for 78: no start until `clear` or a restart of the machine, however often `ensure` is called. | a crashing stand-in: three starts, then four `ensure` calls that start nothing |
+| It cannot start a second bridge. | The data directory's pid file (checked against the process's command line), a lock for concurrent `ensure`, and the bridge's own lock behind both. A lock names its holder by process id and start time, so a number that was handed to another program does not keep a dead lock alive or leave the keeper unable to start. A bridge started another way is left alone. | six `ensure` at once; stale locks naming a dead process, an earlier boot, and a living stranger; a hand-started bridge |
+| A running bridge is replaced in one case only. | The keeper started it, its status carries `proxy_error: HTTP 407`, the calling run holds a different address, the last replacement is at least 20 minutes back, and the start limit has room. All of that is checked before the running bridge is touched. Stop first, then start. | every other combination leaves the process untouched; `test/daemon.test.js` shows the real bridge reporting `proxy_error` after a stand-in proxy answered 407 |
+| The bridge does not need its keeper to keep running. | Its log lines go into the log file through its own descriptor, not through a pipe the keeper holds, and a writer with nobody reading is not an error in the bridge (`quiet.js`). | keeper killed with SIGKILL: the bridge writes on and `ensure` starts no second one; `test/daemon.test.js`: the reader of the bridge's lines goes away |
+| An environment file others can read is refused. | Mode with any group or other bit set: nothing is started. | mode 644, and a missing file |
+
+Not covered by tests here: a real service manager's absence is simulated by not using one;
+the keeper has not run on the machine it was written for. `ensure --dry-run` exists so
+that can be looked at before anything is started there.
+
+### Reviewed before release
+
+v0.7.0 was reviewed adversarially by a second reader before anyone ran it. What that
+found, all fixed above and each with a test that fails without the fix:
+
+| Found | Fixed by |
+|---|---|
+| A proxy or TLS failure on the WhatsApp socket was taken for WhatsApp's "500 bad session": exit 78, advice to link again, and (new in this version) a refusal note. Present since v0.5.0 for the exit; the note would have made it permanent. | `transportFailure`; such failures reconnect |
+| A 405 left no note while its lookup was pending, so every restart repeated the rejected login. | the note is written when the 405 arrives, `pending` |
+| The keeper's 407 replacement keyed on text the real bridge never puts in `/status`. | `proxy_error` in `/status`; the keeper reads that |
+| The keeper's environment-file parser dropped lines it could not parse (a CRLF file lost its blocklist). | strict parsing, refusal with the line number |
+| After 5 starts the keeper gave up only until the next scheduled `ensure`: 5 starts every 10 minutes for ever. | a hold, as after 78 |
+| A keeper killed outright ended the bridge at its next log line (broken pipe). | the bridge logs through its own descriptor and ignores a missing reader |
+| `npm run acknowledge` needed the bridge's token and proxy settings, and answered "nothing on record" about a wrong, freshly created data directory. | handled first; creates nothing; names the directory; `keeper.mjs acknowledge` |
+| Keeper locks were honoured for any live process with the same number. | locks carry the holder's start time |
+| A relative `WA_MCP_DATA` meant different directories to `ensure` and to the bridge. | resolved against the checkout everywhere |
+| A replacement stopped the running bridge before checking that a new start was allowed, and also stopped bridges the keeper had not started. | all checks first; foreign bridges are left alone |
+| A damaged environment file could make Node print a setting's value in an error. | control characters refused; errors of starting a process are never printed |
+
 ## Dependencies
 
 Four direct dependencies, pinned: `baileys 7.0.0-rc14`, `@modelcontextprotocol/sdk 1.32.2`,
@@ -341,6 +403,14 @@ host if the messages warrant it.
 - Name entries in the blocklist can be triggered by whoever controls the name (a group
   renamed to contain a blocked word is erased). They also depend on WhatsApp reporting the
   name. Use numbers or JIDs for chats that must never be stored even briefly.
+- Started by the keeper, the bridge holds a proxy address that was issued to the run that
+  called `ensure`, for as long as the bridge lives. That is how a shell-started bridge
+  works too, and nothing is written to disk; but a machine whose rules say a long-lived
+  process must not keep a run's credentials has, strictly, no sanctioned way to host the
+  bridge at all. That is the operator's decision to make, not the keeper's.
+- No supervisor outlives its machine. Where the machine is replaced on a schedule, the
+  bridge is down from then until the next scheduled `ensure`, and every replacement is a
+  new login. Messages sent meanwhile arrive when it reconnects.
 - The API token is in the service's environment and the MCP client's configuration. Any
   process running as the same user can read both, and the database, directly. The signed
   requests protect against other local users and against programs that take the port, not

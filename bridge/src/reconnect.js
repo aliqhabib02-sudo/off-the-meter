@@ -13,6 +13,12 @@
  * login. If that login is refused as well, it stops like the others.
  */
 
+/**
+ * These codes count only when WhatsApp itself said them, inside the session. The connection under the session can
+ * fail too (no route, the proxy, TLS), and the library reports such a failure with a status of its own making, 500
+ * for anything it does not recognise. That is not WhatsApp's verdict on anything; see `transport` below and wa.js.
+ */
+
 /** Codes where trying again cannot help and repeating looks like abuse. */
 const FATAL = {
   401: 'This device was logged out or unlinked. Link it again with `npm run login -- --phone <number>`.',
@@ -23,6 +29,10 @@ const FATAL = {
   440: 'Another client is using these credentials (440 connection replaced). Only one bridge may run.',
   500: 'The stored session is invalid (500 bad session). Link again with `npm run login -- --phone <number>`.',
 };
+
+/** HTTP answers to the connection itself that mean "not now": waited out like a dropped connection. */
+const WAIT_OUT_HTTP = [408, 425, 429];
+const turnedAway = http => `WhatsApp's server turned the connection away before any login (HTTP ${http}). That is about this network address or this client, not about the linked session, which is untouched. Find out why before starting again.`;
 
 export const BACKOFF_BASE_MS = 2_000;
 export const BACKOFF_MAX_MS  = 5 * 60_000;
@@ -43,10 +53,20 @@ export function backoffMs(attempt, rand = Math.random) {
  * @param attempt  consecutive closes without a stable connection, including this one
  * @param canLookUpVersion  the current version may be looked up now: the lookup is on, and
  *                          there has been none since the last login that succeeded
+ * @param transport  set when the close was not WhatsApp speaking but the connection under the session failing
+ *                   (wa.js, transportFailure): { http } when a server answered the connection itself with an HTTP
+ *                   status, {} for everything else. `code` is ignored then.
  * @returns {{action:'exit', reason:string} | {action:'reconnect', delayMs:number} | {action:'lookup-version', delayMs:number}}
  */
-export function onClose({ code, linked, attempt, canLookUpVersion = false, rand = Math.random }) {
+export function onClose({ code, linked, attempt, canLookUpVersion = false, rand = Math.random, transport = null }) {
   const gaveUpLinking = !linked && attempt >= MAX_LINK_ATTEMPTS;
+  if (transport) {
+    // No login was made, so nothing here is about the account or the session, and nothing is noted as a refusal.
+    // The one thing not to repeat unattended: a server at WhatsApp's address that turns the connection itself away.
+    const http = Number(transport.http) || 0;
+    if (http >= 400 && http < 500 && !WAIT_OUT_HTTP.includes(http)) return { action: 'exit', reason: turnedAway(http) };
+    code = undefined;
+  }
   if (code === 405 && canLookUpVersion && !gaveUpLinking) return { action: 'lookup-version', delayMs: backoffMs(attempt, rand) };
   if (FATAL[code]) return { action: 'exit', reason: FATAL[code] };
   if (gaveUpLinking) {

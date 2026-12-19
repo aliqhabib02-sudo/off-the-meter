@@ -39,7 +39,10 @@ ExecStart=/usr/bin/node src/bridge.js
 # damaged database, or a second copy already running. Anything else that
 # restarts this service (a watchdog, a timer) has to leave it alone after status
 # 78 as well: restarting a logged-out, banned or rejected bridge only repeats a
-# login WhatsApp has already refused.
+# login WhatsApp has already refused. The bridge also guards against that
+# itself: a refused login is noted in the data directory and it declines to
+# start until `npm run acknowledge` (README, "Run as a service").
+# No systemd you can use on this machine? See deploy/keeper.mjs.
 # The bridge writes its status lines to stderr (the journal) and nothing to
 # stdout. Anything a dependency might print on stdout is discarded.
 StandardOutput=null

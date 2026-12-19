@@ -38,10 +38,11 @@ function freeBytesIn(dir) {
  * @param minFreeBytes   refuse to download when the disk would be left with less than this
  * @param phoneResend    whether WA_MCP_PHONE_RESEND is on (reported in /status, nothing more)
  * @param viaProxy       whether WA_MCP_PROXY is on (reported in /status, nothing more)
+ * @param proxyError     () => what the proxy last answered instead of a tunnel, as one fixed word, or null
  * @param clientVersion  () => { wa_version, wa_version_source } (reported in /status, nothing more)
  */
 export function buildRoutes({ store, state, mediaHandleOf, downloadMedia, mediaDir, maxBytes, minFreeBytes = 0,
-  freeBytes = freeBytesIn, normId = x => x, phoneResend = false, viaProxy = false, clientVersion = () => ({}) }) {
+  freeBytes = freeBytesIn, normId = x => x, phoneResend = false, viaProxy = false, proxyError = () => null, clientVersion = () => ({}) }) {
   const inflight = new Map();
   const tooLarge = () => new HttpError(413, `attachment is larger than ${Math.round(maxBytes / 1048576)} MB`);
 
@@ -99,6 +100,9 @@ export function buildRoutes({ store, state, mediaHandleOf, downloadMedia, mediaD
       phone_resend: phoneResend ? 'on' : 'off',
       // 'proxy': WhatsApp is reached through the configured HTTP proxy. Never the proxy's address.
       network: viaProxy ? 'proxy' : 'direct',
+      // What the proxy said when it was last asked for a tunnel and did not open one: 'HTTP 407' and the like, or a
+      // fixed word. null once a tunnel has opened since, and always without a proxy. For whoever keeps the bridge running.
+      proxy_error: viaProxy ? proxyError() ?? null : null,
       // The WhatsApp Web version announced at login, and whether it is the library's, the operator's or one looked up after a 405.
       ...clientVersion(),
       connected: state.conn === 'open',

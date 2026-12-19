@@ -373,6 +373,7 @@ test('logged out (401): stop, set the dead credentials aside, never re-link by i
   assert.equal(mode(path.join(h.data, 'auth.stale')), 0o700);
   assert.ok(!h.log().some(l => l.startsWith('requestPairingCode')));
   assert.deepEqual(lookups(h), [], 'web.whatsapp.com is asked after a 405, and at no other time');
+  assert.ok(!fs.existsSync(path.join(h.data, 'refused.json')), 'nothing to note: without credentials the next start stops by itself');
   noLeaks(h);
 });
 
@@ -385,7 +386,213 @@ test('banned or restricted (403): stop, keep everything, no retry', async () => 
   noLeaks(h);
 });
 
+/* ------------------------- a refused login is not repeated by a restart */
+
+const REFUSED = h => path.join(h.data, 'refused.json');
+
+test('a login WhatsApp refused (403, 440, 411, 500) is noted in the data directory, and no later start contacts WhatsApp until a person acknowledges it', async () => {
+  for (const code of [403, 440, 411, 500]) {
+    const h = await bridge({ script: [[...up, { at: 150, close: code }]] });
+    assert.equal((await h.exited).code, 78, String(code));
+    const note = JSON.parse(fs.readFileSync(REFUSED(h), 'utf8'));
+    assert.deepEqual(Object.keys(note).sort(), ['at', 'code', 'reason', 'setting'], 'the code, the time and the bridge\'s own sentence; nothing else');
+    assert.equal(note.code, code);
+    assert.equal(mode(REFUSED(h)), 0o600);
+    assert.ok(!/15550009999|Assistant/.test(fs.readFileSync(REFUSED(h), 'utf8')), 'nothing about the account');
+
+    // What a service manager, a watchdog or a rebuilt machine would do next: start it again. Three times.
+    for (let i = 0; i < 3; i++) {
+      const again = await bridge({ data: h.data, script: [up] });
+      assert.deepEqual(await again.exited, { code: 78, signal: null }, `${code}, start ${i + 2}`);
+      assert.equal(sockets(again), 0, 'no socket, so no login');
+      assert.match(again.out, new RegExp(`WhatsApp refused this bridge's last login \\(status ${code}, .*npm run acknowledge`));
+      assert.ok(!fs.existsSync(path.join(h.data, 'bridge.pid')));
+      noLeaks(again);
+    }
+    assert.equal(JSON.parse(fs.readFileSync(REFUSED(h), 'utf8')).at, note.at, 'the note is the first refusal, not rewritten by the starts that were declined');
+
+    // A person has looked.
+    const ack = await bridge({ data: h.data, args: ['--acknowledge'] });
+    assert.deepEqual(await ack.exited, { code: 0, signal: null });
+    assert.match(ack.out, new RegExp(`acknowledged \\(status ${code}, `));
+    assert.ok(!fs.existsSync(REFUSED(h)));
+    assert.equal(sockets(ack), 0, 'acknowledging contacts nobody');
+    const twice = await bridge({ data: h.data, args: ['--acknowledge'] });
+    assert.equal((await twice.exited).code, 0);
+    assert.match(twice.out, /nothing to acknowledge/);
+
+    const ok = await bridge({ data: h.data, script: [up] });
+    await ok.until(async () => (await ok.status())?.connected, 'the acknowledged bridge to connect');
+    ok.child.kill('SIGTERM');
+    assert.equal((await ok.exited).code, 0);
+    noLeaks(ok);
+  }
+});
+
+test('a note that cannot be read still holds, a stop that is not WhatsApp\'s verdict leaves none, and linking again is never held back', async () => {
+  // Damaged, or not what the bridge wrote: it does not guess that all is well, and prints none of it.
+  for (const text of ['', '{"code":"403"}', 'SECRET-LOOKING-GARBAGE \u0000', '[]']) {
+    const h = await bridge({ script: [up], prepare: d => fs.writeFileSync(path.join(d, 'refused.json'), text) });
+    assert.equal((await h.exited).code, 78, JSON.stringify(text));
+    assert.equal(sockets(h), 0);
+    assert.match(h.out, /could not be read/);
+    assert.ok(!h.out.includes('SECRET-LOOKING-GARBAGE'));
+  }
+  // A dropped connection, a stop by signal, a bad setting: none of these is a refusal.
+  const dropped = await bridge({ script: [[...up, { at: 150, close: 408 }], up] });
+  await dropped.until(() => sockets(dropped) === 2, 'the reconnect', 20000);
+  dropped.child.kill('SIGTERM');
+  assert.equal((await dropped.exited).code, 0);
+  assert.ok(!fs.existsSync(REFUSED(dropped)));
+  // Linking is a person at the terminal. It is not held back by a note, and giving up on it writes none.
+  const wait = [{ at: 30, emit: ['connection.update', { qr: 'r1' }] }, { at: 120, close: 408 }];
+  const link = await bridge({ linked: false, args: ['--login', '--phone', '15550001111'], script: [wait, wait, wait],
+    prepare: d => fs.writeFileSync(path.join(d, 'refused.json'), JSON.stringify({ code: 403, at: '2026-01-01T00:00:00.000Z', reason: 'x', setting: '' })) });
+  assert.equal((await link.exited).code, 78);
+  assert.match(link.out, /Pairing code: FAKE-CODE/);
+  assert.ok(sockets(link) >= 1);
+  assert.ok(!link.out.includes('refused this bridge\'s last login'));
+  assert.equal(JSON.parse(fs.readFileSync(REFUSED(link), 'utf8')).code, 403, 'an unfinished link changes nothing on record');
+  // A link that WhatsApp accepts ends it.
+  const linked = await bridge({ linked: false, args: ['--login', '--phone', '15550001111'], script: [up],
+    prepare: d => fs.writeFileSync(path.join(d, 'refused.json'), JSON.stringify({ code: 500, at: '2026-01-01T00:00:00.000Z', reason: 'x', setting: '' })) });
+  await linked.until(() => !fs.existsSync(REFUSED(linked)), 'the note to go once WhatsApp accepted a login');
+  linked.child.kill('SIGTERM'); await linked.exited;
+});
+
+test('acknowledging needs nothing but the data directory: no token, no proxy, no network; and it says so when pointed at the wrong place', async () => {
+  const note = JSON.stringify({ code: 403, at: '2026-01-01T00:00:00.000Z', reason: 'refused', setting: '' });
+  // The shell of a person who has just been told to run it: none of the bridge's settings, or settings that would stop a start.
+  for (const env of [{ WA_MCP_TOKEN: '' }, { WA_MCP_TOKEN: 'short' }, { WA_MCP_PROXY: '1' }, { WA_MCP_PROXY: 'yes' }, { WA_MCP_BLOCKLIST: 'not a jid' }]) {
+    const ack = await bridge({ args: ['--acknowledge'], env, prepare: d => fs.writeFileSync(path.join(d, 'refused.json'), note) });
+    assert.deepEqual(await ack.exited, { code: 0, signal: null }, `${JSON.stringify(env)}\n${ack.out}`);
+    assert.match(ack.out, /acknowledged \(status 403, /);
+    assert.ok(!fs.existsSync(REFUSED(ack)));
+    assert.deepEqual(fs.readdirSync(ack.data).sort(), ['auth'], 'nothing created: no database, no lock, no media directory');
+    assert.equal(sockets(ack), 0);
+    noLeaks(ack);
+  }
+  // A data directory that is not there is not created, and "nothing on record" is not said about it.
+  const missing = path.join(tmpDataDir('daemon'), 'not-the-bridge-s');
+  const wrong = await bridge({ data: missing, linked: false, args: ['--acknowledge'] });
+  assert.deepEqual(await wrong.exited, { code: 1, signal: null });
+  assert.match(wrong.out, /nothing to acknowledge: there is no data directory at .*not-the-bridge-s\. Is WA_MCP_DATA set as it is for the bridge\?/);
+  assert.ok(!fs.existsSync(missing));
+  // A note that will not go is not reported as gone.
+  const stuck = await bridge({ args: ['--acknowledge'], prepare: d => { fs.mkdirSync(path.join(d, 'refused.json')); fs.writeFileSync(path.join(d, 'refused.json', 'x'), ''); } });
+  assert.equal((await stuck.exited).code, 1);
+  assert.match(stuck.out, /could not be removed/);
+  assert.ok(!stuck.out.includes('acknowledged ('));
+});
+
+test('the connection failing under the session is not WhatsApp refusing: the bridge reconnects, notes nothing, and never advises a new link', async () => {
+  // What the library reports when the proxy says no, a certificate is wrong or nobody answers: its own status 500.
+  // In WhatsApp's answers 500 means a bad session, and stops the bridge for good. Here it must not.
+  const h = await bridge({ script: [[...up, { at: 150, transport: { code: 'PROXY_REFUSED' } }], [{ at: 60, transport: {} }], up] });
+  await h.until(async () => sockets(h) === 3 && (await h.status())?.connected, 'two failures waited out and a third login up', 30000);
+  assert.match(h.out, /could not reach WhatsApp \(PROXY_REFUSED\); reconnecting in \d+s \(attempt 1\)/);
+  assert.match(h.out, /could not reach WhatsApp \(no connection\); reconnecting in \d+s \(attempt 2\)/);
+  assert.ok(!fs.existsSync(REFUSED(h)), 'nothing on record: WhatsApp refused nothing');
+  assert.ok(!/stopping:|bad session|Link again|ZZTRANSPORTDETAILZZ/.test(h.out), h.out);
+  h.child.kill('SIGTERM');
+  assert.deepEqual(await h.exited, { code: 0, signal: null });
+  noLeaks(h);
+
+  // A server at WhatsApp's address turning the connection itself away: a stop, said as what it is. Not a refusal of the
+  // login (there was none), so no note; and for a 401 the credentials are not set aside as if WhatsApp had logged the device out.
+  for (const http of [403, 401]) {
+    const away = await bridge({ script: [[...up, { at: 150, transport: { http } }], up] });
+    assert.deepEqual(await away.exited, { code: 78, signal: null });
+    assert.match(away.out, new RegExp(`stopping: WhatsApp's server turned the connection away before any login \\(HTTP ${http}\\)`));
+    assert.equal(sockets(away), 1);
+    assert.ok(!fs.existsSync(REFUSED(away)));
+    assert.ok(fs.existsSync(path.join(away.data, 'auth', 'creds.json')) && !fs.existsSync(path.join(away.data, 'auth.stale')), 'the link is untouched');
+    noLeaks(away);
+  }
+});
+
+test('nobody reading the bridge\'s status lines any more does not end the bridge', async () => {
+  // A log collector that restarts, or a supervisor that was killed: the pipe the lines go into has no reader.
+  const h = await bridge({ script: [[...up, { at: 600, close: 408 }], up] });
+  await h.until(async () => (await h.status())?.connected, 'connected');
+  h.child.stderr.destroy(); h.child.stdout.destroy();
+  // The drop makes it write lines into the broken pipe; it must reconnect all the same.
+  await h.until(() => sockets(h) === 2, 'the reconnect after the drop', 20000);
+  const s = await h.until(async () => { const x = await h.status(); return x?.connected ? x : null; }, 'connected again');
+  assert.equal(s.connected, true);
+  h.child.kill('SIGTERM');
+  assert.deepEqual(await h.exited, { code: 0, signal: null });
+});
+
 /* ------------------------------------------- 405: the client version */
+
+test('a rejected client version is on record at once: stopped while the current one is still unknown, the bridge does not announce the rejected one again at any later start', async () => {
+  const waiting = h => h.until(() => /No login is attempted meanwhile; asking again in/.test(h.out), 'a lookup that did not get through');
+  const first = await bridge({ script: [[{ at: 60, close: 405 }], up] });        // web.whatsapp.com cannot be reached (the default here)
+  await waiting(first);
+  const note = JSON.parse(fs.readFileSync(REFUSED(first), 'utf8'));
+  assert.deepEqual([note.code, note.pending, note.version, note.setting], [405, true, BUNDLED, '']);
+  assert.equal(mode(REFUSED(first)), 0o600);
+  first.child.kill('SIGKILL');                                                    // the machine is rebuilt, or the supervisor restarts it
+  await first.exited;
+  assert.equal(sockets(first), 1);
+
+  // Whatever starts it again, and however often: the question is asked first, and there is no login.
+  for (const signal of ['SIGTERM', 'SIGKILL', 'SIGTERM']) {
+    const again = await bridge({ data: first.data, script: [up] });
+    await waiting(again);
+    assert.equal(sockets(again), 0, 'no login with the version WhatsApp rejected');
+    assert.ok(again.out.includes(`WhatsApp rejected client version ${BUNDLED} (405, ${note.at}) and the current one had not been found when the bridge stopped. It is not announced again: the current one is looked up first.`), again.out);
+    assert.ok(lookups(again).length >= 1 && lookups(again).every(l => l === LOOKUP_LINE));
+    const s = await again.status();
+    assert.deepEqual([s.connected, s.connection], [false, 'closed'], 'running, answering, waiting');
+    assert.equal(JSON.parse(fs.readFileSync(REFUSED(again), 'utf8')).pending, true);
+    again.child.kill(signal);
+    await again.exited;
+    noLeaks(again);
+  }
+
+  // The question gets through: one login, with the version it named. Accepted, so nothing stays on record but the version.
+  const answered = await bridge({ data: first.data, env: { WA_FAKE_SWJS: 'rev:1058888057' }, script: [up] });
+  const s = await answered.until(async () => { const x = await answered.status(); return x?.connected ? x : null; }, 'the login with the version found');
+  assert.deepEqual([s.wa_version, s.wa_version_source], ['2.3000.1058888057', 'looked-up']);
+  assert.equal(sockets(answered), 1);
+  assert.deepEqual(socketConfig(answered, 1).version, [2, 3000, 1058888057]);
+  assert.ok(!fs.existsSync(REFUSED(answered)));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(answered.data, 'wa-version.json'), 'utf8')).version, [2, 3000, 1058888057]);
+  answered.child.kill('SIGTERM');
+  assert.equal((await answered.exited).code, 0);
+  noLeaks(answered);
+
+  const pending = d => fs.writeFileSync(path.join(d, 'refused.json'), JSON.stringify({ code: 405, at: '2026-01-01T00:00:00.000Z', reason: 'rejected', setting: '', version: BUNDLED, pending: true }));
+  // The answer is the version that was rejected: nothing to log in with. From here on it is a refusal like any other.
+  const same = await bridge({ env: { WA_FAKE_SWJS: `rev:${BUNDLED.split('.')[2]}` }, script: [up], prepare: pending });
+  assert.equal((await same.exited).code, 78);
+  assert.equal(sockets(same), 0);
+  assert.equal(JSON.parse(fs.readFileSync(REFUSED(same), 'utf8')).pending, undefined, 'no longer an open question');
+  const held = await bridge({ data: same.data, env: { WA_FAKE_SWJS: 'rev:1058888057' }, script: [up] });
+  assert.equal((await held.exited).code, 78);
+  assert.match(held.out, /WhatsApp refused this bridge's last login \(status 405, /);
+  assert.deepEqual([sockets(held), lookups(held).length], [0, 0], 'neither a login nor a lookup');
+  // With the lookup switched off nobody will answer the question, so it holds; and it says which settings help.
+  const off = await bridge({ env: { WA_MCP_VERSION_LOOKUP: '0' }, script: [up], prepare: pending });
+  assert.equal((await off.exited).code, 78);
+  assert.match(off.out, /looking up the current one is switched off \(WA_MCP_VERSION_LOOKUP=0\)\. Set WA_MCP_WA_VERSION/);
+  assert.deepEqual([sockets(off), lookups(off).length], [0, 0]);
+  assert.equal(JSON.parse(fs.readFileSync(REFUSED(off), 'utf8')).pending, undefined);
+  // A different version in use than the one on record (a new setting, or a new library): the note is about something else.
+  for (const [env, prepare] of [
+    [{ WA_MCP_WA_VERSION: '2.3000.1023223821' }, pending],
+    [{}, d => fs.writeFileSync(path.join(d, 'refused.json'), JSON.stringify({ code: 405, at: '2026-01-01T00:00:00.000Z', reason: 'rejected', setting: '', version: '2.2000.1', pending: true }))],
+  ]) {
+    const moved = await bridge({ env, script: [up], prepare });
+    await moved.until(async () => (await moved.status())?.connected, 'a login with the version now in use');
+    assert.equal(sockets(moved), 1);
+    assert.deepEqual(lookups(moved), []);
+    assert.ok(!fs.existsSync(REFUSED(moved)));
+    moved.child.kill('SIGTERM'); await moved.exited;
+  }
+});
 
 test('client version rejected (405): the current one is read from web.whatsapp.com, once; the next login uses it, and once that is accepted it is saved', async () => {
   const NEW = '2.3000.1058888057', asList = [2, 3000, 1058888057];
@@ -502,13 +709,13 @@ test('405 again with the version just looked up: stop after two logins and one r
   assert.ok(!fs.existsSync(path.join(h.data, 'wa-version.json')), 'a version WhatsApp never accepted is not saved');
   noLeaks(h);
 
-  // Started again by hand with nothing changed: the same two logins and one request, and the same stop. Still no loop.
-  const again = await bridge({ data: h.data, env: { WA_FAKE_SWJS: 'rev:1058888057' }, script: [[{ at: 60, close: 405 }], [{ at: 60, close: 405 }], up] });
+  // Started again with nothing changed, by hand or by whatever restarts things after the machine was rebuilt:
+  // the refusal is on record, so no login and no request. It says what was refused and what allows a start.
+  const again = await bridge({ data: h.data, env: { WA_FAKE_SWJS: 'rev:1058888057' }, script: [up] });
   assert.equal((await again.exited).code, 78);
-  assert.equal(socketConfig(again, 1).version, null, 'it starts from the setting, not from the refused version');
-  assert.match(again.out, /\(2\.3000\.1058888057\) was rejected as well\./);
-  assert.equal(sockets(again), 2);
-  assert.deepEqual(lookups(again), [LOOKUP_LINE]);
+  assert.match(again.out, /WhatsApp refused this bridge's last login \(status 405, \d{4}-.*rejected this client version.*npm run acknowledge/);
+  assert.equal(sockets(again), 0);
+  assert.deepEqual(lookups(again), []);
   noLeaks(again);
 
   // The way out the message names: set WA_MCP_WA_VERSION. It is used as given, and nobody is asked.
@@ -517,6 +724,8 @@ test('405 again with the version just looked up: stop after two logins and one r
   assert.deepEqual([s.wa_version, s.wa_version_source], ['2.3000.1066666666', 'configured']);
   assert.deepEqual(socketConfig(fixed, 1).version, [2, 3000, 1066666666]);
   assert.deepEqual(lookups(fixed), []);
+  assert.match(fixed.out, /WA_MCP_WA_VERSION has changed since WhatsApp rejected the client version/);
+  assert.ok(!fs.existsSync(path.join(h.data, 'refused.json')), 'changing the setting is the fix the message asked for; no second step');
   fixed.child.kill('SIGTERM'); await fixed.exited;
   noLeaks(fixed);
 });
@@ -756,6 +965,7 @@ test('WA_MCP_PROXY=1: the socket is given the tunnel, a download asks the proxy 
   try {
     const s = await h.until(async () => { const x = await h.status(); return x?.connected && x.messages === 3 ? x : null; }, 'connected with 3 messages');
     assert.equal(s.network, 'proxy');
+    assert.equal(s.proxy_error, null, 'nothing has gone wrong with the proxy yet');
     assert.match(h.out, /network: WhatsApp is reached through the HTTP proxy named in HTTPS_PROXY \(WA_MCP_PROXY=1\); the proxy is asked for WhatsApp hosts only/);
     const cfg = JSON.parse(h.log().find(l => l.startsWith('socket 1 ')).slice(9));
     // The route is the only thing that differs from a direct bridge: every setting that decides what may be sent is the same.
@@ -770,15 +980,22 @@ test('WA_MCP_PROXY=1: the socket is given the tunnel, a download asks the proxy 
     assert.equal(proxy.seen.length, 1);
     assert.equal(proxy.seen[0].raw, `CONNECT mmg.whatsapp.net:443 HTTP/1.1\r\nHost: mmg.whatsapp.net:443\r\nProxy-Authorization: Basic ${BASIC}`);
     await h.until(() => /proxy: the connection it opened did not present WhatsApp's own certificate; a proxy that inspects TLS is not accepted/.test(h.out), 'the TLS refusal to be reported');
+    // The same in the status answer, as one fixed word: what a keeper decides on (deploy/keeper.mjs), since it cannot read the bridge's lines.
+    assert.equal((await h.status()).proxy_error, 'PROXY_TLS');
 
     mode = '403';
     assert.equal((await download('IMG1')).status, 502);
     await h.until(() => /proxy: refused to open a tunnel to WhatsApp \(HTTP 403\)/.test(h.out), 'the 403 to be reported');
+    assert.equal((await h.status()).proxy_error, 'HTTP 403');
     mode = '407';
     assert.equal((await download('VOICE1')).status, 502);
     await h.until(() => /proxy: asked for credentials, or did not accept the ones in the proxy address \(HTTP 407\)/.test(h.out), 'the 407 to be reported');
+    const refusedCredentials = await h.status();
+    assert.deepEqual([refusedCredentials.proxy_error, refusedCredentials.connected, refusedCredentials.last_error], ['HTTP 407', true, null],
+      'the open session is not disturbed, so only this field says that the next tunnel would be refused');
     mode = 'close';
     assert.equal((await download('IMG1')).status, 502);
+    assert.equal((await h.status()).proxy_error, 'PROXY_CLOSED');
 
     assert.deepEqual(proxy.lines(), Array(4).fill('CONNECT mmg.whatsapp.net:443 HTTP/1.1'), 'four attempts, four requests, all for the media host');
     assert.ok(!h.log().some(l => l.startsWith('download ')), 'the ordinary fetch was never used');

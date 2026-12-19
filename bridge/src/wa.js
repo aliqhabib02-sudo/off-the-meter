@@ -46,20 +46,42 @@ export function lockDown(raw) {
 }
 
 /**
+ * A close that is not WhatsApp speaking: the WebSocket, TLS or the tunnel under them failed. Baileys wraps every
+ * such error as "WebSocket Error (...)" and gives the ones it does not recognise status 500. In WhatsApp's own
+ * answers 500 means a bad session; here it means the proxy said no, a certificate was wrong, or nobody was there.
+ * @returns null when WhatsApp said it inside the session; otherwise { what, http? }: a word for the status line,
+ *          and the HTTP status if a server answered the connection itself with one
+ */
+export function transportFailure(err) {
+  if (!/^WebSocket Error\b/.test(String(err?.message ?? ''))) return null;
+  const cause = err.data;
+  const http = /Unexpected server response: (\d{3})\b/.exec(String(cause?.message ?? ''));
+  if (http) return { what: `HTTP ${http[1]}`, http: Number(http[1]) };
+  // A code is a fixed word (ECONNRESET, PROXY_REFUSED, CERT_HAS_EXPIRED). The message is never used: it is not ours.
+  return { what: typeof cause?.code === 'string' && /^[A-Z][A-Z0-9_]{2,40}$/.test(cause.code) ? cause.code : 'no connection' };
+}
+
+/**
  * @param makeSocket   (auth) => raw Baileys socket
  * @param loadAuth     async () => ({ state: { creds, keys }, saveCreds })
  * @param loginMode    started with --login
  * @param pairPhone    digits of the number to link (login mode only)
  * @param onSocket     (view) => void, called for every new socket so handlers can be attached
+ * @param onOpen       () => void, called each time WhatsApp has accepted a login
  * @param onFatal      (reason, { code }) => void, the bridge must stop
  * @param lookUpVersion  async () => { ok: true, label, accepted, refused } | { ok: false, why, retry, slow }: switch to the
  *                       client version WhatsApp names as current (version.js). Absent when the lookup is switched off.
+ * @param onVersionRejected  () => void, called when WhatsApp has rejected the client version and the current one is
+ *                       about to be looked up: the moment to put the rejection on record (refusal.js)
+ * @param versionRejected  true when an earlier run was told so and did not get as far as a different version. This run
+ *                       then starts with the lookup instead of a login. Needs lookUpVersion.
  * @param say          (line) => void, operator-facing status lines (never message content)
  * @param state        shared status object, mutated in place
  */
 export function createConnection({
-  makeSocket, loadAuth, loginMode = false, pairPhone = '', onSocket = () => {}, onFatal, say = () => {},
+  makeSocket, loadAuth, loginMode = false, pairPhone = '', onSocket = () => {}, onOpen = () => {}, onFatal, say = () => {},
   state, policy = defaultPolicy, setTimer = setTimeout, clearTimer = clearTimeout, lookUpVersion = null,
+  onVersionRejected = () => {}, versionRejected = false,
 }) {
   let current = null;        // read-only view of the live socket
   let attempt = 0;           // consecutive closes without a stable connection
@@ -70,6 +92,7 @@ export function createConnection({
   // null: no version lookup since the last connection that held. Otherwise what the lookup found ('' while it runs).
   let lookedUp = null;
   let trial = null;          // the lookup's answer while the version it found is on trial
+  let onRecord = false;      // the rejection being dealt with came from an earlier run's record, not from WhatsApp just now
 
   const fatal = (reason, extra = {}) => {
     if (stopped) return;
@@ -123,6 +146,7 @@ export function createConnection({
         state.me = view.user ? { id: view.user.id, name: view.user.name } : null;
         state.lastError = null;
         say('connected to WhatsApp');
+        try { onOpen(); } catch { /* housekeeping must not disturb a connection */ }
         if (trial && !trial.kept) {  // WhatsApp took the login with the looked-up version: now it is worth keeping
           trial.kept = true;
           let note = '';
@@ -135,21 +159,23 @@ export function createConnection({
       }
       if (u.connection === 'close') {
         const err = u.lastDisconnect?.error;
-        const code = err?.output?.statusCode;
+        const transport = transportFailure(err);
+        const code = transport ? undefined : err?.output?.statusCode;
         current = null;
         try { view.end(undefined); } catch { /* already closed */ }
-        scheduleAfterClose(Number.isInteger(code) ? code : undefined, isLinked(), `connection closed (${Number.isInteger(code) ? code : 'no code'})`);
+        scheduleAfterClose(Number.isInteger(code) ? code : undefined, isLinked(),
+          transport ? `could not reach WhatsApp (${transport.what})` : `connection closed (${Number.isInteger(code) ? code : 'no code'})`, transport);
       }
     });
   }
 
-  function scheduleAfterClose(code, linked, what) {
+  function scheduleAfterClose(code, linked, what, transport = null) {
     if (stopped) return;
     clearTimer(stable); clearTimer(pending);
     state.conn = 'closed';
     state.lastError = what;
     attempt++;
-    const decision = policy({ code, linked, attempt, canLookUpVersion: typeof lookUpVersion === 'function' && lookedUp === null });
+    const decision = policy({ code, linked, attempt, canLookUpVersion: typeof lookUpVersion === 'function' && lookedUp === null, transport });
     if (decision.action === 'exit') {
       const also = code === 405 && lookedUp ? ` The version looked up at web.whatsapp.com (${lookedUp}) was rejected as well.` : '';
       if (also) { try { trial?.answer.refused?.(); } catch { /* nothing was kept */ } }
@@ -159,6 +185,10 @@ export function createConnection({
     if (decision.action === 'lookup-version') {
       // One answer per failed login, whatever it is: a second 405 in a row ends above.
       lookedUp = '';
+      // On record before the question is asked: this process may not live to hear the answer. A rejection that
+      // an earlier run recorded stays as that run wrote it, with the time WhatsApp said so.
+      if (!onRecord) { try { onVersionRejected(); } catch { /* said by the caller; the lookup goes ahead */ } }
+      onRecord = false;
       say(`${what}: WhatsApp no longer accepts this client version; asking web.whatsapp.com for the current one`);
       const giveUp = why => fatal(`${policy({ code, linked, attempt }).reason}${why ? ` ${why}` : ''}`, { code });
       let asked = 0;
@@ -193,7 +223,12 @@ export function createConnection({
   }
 
   return {
-    start: () => open(),
+    // After a rejection on record, the first thing is the question, not the login that was refused.
+    start: async () => {
+      if (!versionRejected || typeof lookUpVersion !== 'function') return open();
+      onRecord = true;
+      return scheduleAfterClose(405, true, 'the client version was rejected (405) before this start');
+    },
     stop() {
       stopped = true;
       clearTimer(pending); clearTimer(stable);

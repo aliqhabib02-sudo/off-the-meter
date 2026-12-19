@@ -144,7 +144,7 @@ yet tested.
 
 | Part | State |
 |---|---|
-| Bridge | 199 automated tests, none of which contacts WhatsApp. In use in one live setup since December 2026. |
+| Bridge | 229 automated tests, none of which contacts WhatsApp. In use in one live setup since December 2026; the version here (0.7.0) is newer than the one running there. |
 | Board builder, self-test, template filler | Run against a real Notion workspace and Slack channel. The builder creates nothing twice when run again. |
 | Back-office instructions | Generalized from the instructions a live setup runs. The generalized text itself has not yet been run as a scheduled task. |
 | Start call (front door starts a session) | Working in the live setup |
@@ -155,11 +155,15 @@ yet tested.
 | Google Sheets and Docs as results | Written into the instructions; not yet seen in an unattended run |
 | Agents other than Claude | Designed, not tested |
 
-Known open issue: the bridge has to run under a supervisor that keeps it alive. In the live
-setup the agent runtime stops shell-started processes about once an hour and its `systemd`
-user manager is not reachable, so a watchdog restarts the bridge every time. It reconnects,
-but that is a workaround. On an ordinary Linux host, use the `systemd` unit in
-[`bridge/deploy/`](bridge/deploy/).
+Known open issue: the bridge has to run under something that keeps it alive. On an ordinary
+Linux host that is the `systemd` unit in [`bridge/deploy/`](bridge/deploy/). In the live
+setup there is no service manager the bridge can use: the agent runtime stops whatever a
+background step started about once an hour, replaces the whole machine now and then, and
+its `systemd` user manager is not reachable. For a machine like that the bridge comes with
+`bridge/deploy/keeper.mjs`, which a scheduled job calls: it starts the bridge independently
+of the job and follows the unit's rules. It is tested here with a stand-in bridge
+([`bridge/SECURITY.md`](bridge/SECURITY.md)) and has not yet run in the live setup. It
+cannot outlive a replaced machine; the next scheduled run starts the bridge again.
 
 ## Safety, in short
 

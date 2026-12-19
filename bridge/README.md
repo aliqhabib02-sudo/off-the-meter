@@ -183,8 +183,80 @@ Exit status **78** means "a person needs to look": no token, not linked, logged 
 restricted or banned (403), client version rejected and not correctable by the lookup
 above (405), session replaced by another client (440), damaged database,
 a second copy running, a blocklist entry that cannot work, a `WA_MCP_WA_VERSION` that is
-not a version, or `WA_MCP_PROXY=1` without a usable proxy address. The unit does not restart after 78. Any other failure is restarted
-by systemd after 60 s, at most 5 times in 10 minutes.
+not a version, `WA_MCP_PROXY=1` without a usable proxy address, or WhatsApp's server
+turning the connection itself away with an HTTP 4xx before any login. The unit does not
+restart after 78. Any other failure is restarted by systemd after 60 s, at most 5 times
+in 10 minutes.
+
+A connection that fails underneath the session is none of these: the proxy refusing or
+asking for credentials, a certificate that does not check out, no route. The library
+reports such failures with a status of its own (500 for anything it does not recognise),
+which is not WhatsApp's 500. The bridge says `could not reach WhatsApp (…)` and tries
+again with the backoff below; it does not stop, and it never advises a new link for it.
+
+**A login WhatsApp refused is not repeated, whatever starts the bridge.** When WhatsApp
+refuses the account, the session or the client (403, 405, 411, 440, 500, said by WhatsApp
+inside the session), the bridge notes that in the data directory (`refused.json`: the
+code, the time, its own sentence about the code) and from then on declines to start, with
+status 78 and before it touches the network. A service manager that has forgotten, a
+watchdog, a rebuilt machine: none of them can make it log in again. After a person has
+looked:
+
+```bash
+npm run acknowledge        # removes the note; contacts nobody; needs no token or proxy
+```
+
+It acts on the data directory its own settings name, and says which one that is; on a
+machine run by the keeper (below), use `node deploy/keeper.mjs acknowledge`, which reads
+the keeper's environment file. Linking again (`npm run login`) is never held back, and a
+login WhatsApp accepts removes the note. For a rejected client version (405), changing
+`WA_MCP_WA_VERSION` is enough.
+
+A rejected client version is noted the moment WhatsApp says so, before the lookup. If the
+bridge is stopped while the current version is still unknown, the next start does not log
+in with the rejected one again: it asks `web.whatsapp.com` first, however often it is
+restarted, and logs in only once a different version has been named.
+
+### Where there is no service manager you can use
+
+Some machines have no systemd you can reach, or rebuild themselves so often that
+nothing registered with it survives: an agent's own VM, a container, a sandbox whose
+only clock is a job runner. For those, `deploy/keeper.mjs` does the unit's job by the
+unit's rules. One command, called from whatever runs on a schedule there:
+
+```bash
+node deploy/keeper.mjs ensure --env ~/.config/whatsapp-bridge/env
+```
+
+It starts the bridge detached if it is not running and otherwise leaves it alone. It
+prints one line beginning with `state=` and exits 0 (running), 78 (a person needs to
+look; nothing was started), 75 (held back for now) or 1 (could not start, with the
+reason). After a crash the bridge is restarted after 60 s; after 5 starts in 10 minutes,
+or after status 78, not until `keeper.mjs clear` or a restart of the machine; after a
+login WhatsApp refused, not until `keeper.mjs acknowledge` (the note above), restart or
+no restart. `--dry-run` says what it would do. `status` and `stop` are the other
+commands; the header of the file has the details.
+
+The environment file is read strictly, one `NAME=value` per line (`export`, quotes,
+blank lines and `#` comment lines are fine; anything after the `=` is the value,
+a trailing comment included). A line that
+is anything else stops `ensure` and is named by its number: a setting dropped in silence
+could be the blocklist.
+
+On such machines the proxy address often belongs to one run and changes with the next.
+The keeper passes the calling run's address to the bridge in the process environment,
+as a shell would, and writes it nowhere. So leave `HTTPS_PROXY` out of the environment
+file there: a copy in a file is a stale credential at best. A running bridge is replaced
+only when the keeper started it, its status says the proxy last answered HTTP 407
+(`proxy_error`), and the calling run holds a different address; at most once in 20
+minutes.
+
+The log is `~/.local/state/whatsapp-bridge/bridge.log`. The bridge writes its status
+lines into it itself, with the time in front (`WA_MCP_LOG_TIME=1`, which the keeper
+sets), so it neither waits for the keeper nor ends with it.
+What no keeper can do: outlive the machine. If the machine is replaced every hour, the
+bridge is down from that moment until the next scheduled `ensure`. WhatsApp keeps
+messages for a linked device that is briefly away, so they arrive late, not never.
 
 While running, a dropped connection is retried by the bridge itself: 2 s, 4 s, 8 s … capped
 at 5 minutes, with jitter, one socket at a time. The stored history stays readable
@@ -223,6 +295,8 @@ What the mode does, and what it refuses:
 - There is no fallback. If the proxy is unreachable, refuses, stalls or answers with
   something other than a plain success, that connection attempt fails; the bridge reports
   it once (`proxy: …`) and retries with the usual backoff. It never tries a direct route.
+  `/status` carries the proxy's last such answer as one fixed word (`proxy_error`:
+  `HTTP 407`, `PROXY_TIMEOUT`, …) until a tunnel opens again.
 - TLS runs end to end between the bridge and WhatsApp, inside the tunnel, and the
   certificate is checked against the public certificate authorities built into Node and
   nothing else. A proxy that opens TLS to inspect it is refused, even if its certificate

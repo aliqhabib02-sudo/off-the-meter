@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import { useFreshEnv } from './helpers.js';
 
 useFreshEnv();
-const { createConnection } = await import('../src/wa.js');
+const { createConnection, transportFailure } = await import('../src/wa.js');
 const { onClose, backoffMs, BACKOFF_MAX_MS, BACKOFF_BASE_MS, STABLE_AFTER_MS, MAX_LINK_ATTEMPTS } = await import('../src/reconnect.js');
 
 /** A manual clock: timers only fire when the test advances time. */
@@ -30,7 +30,7 @@ function clock() {
   };
 }
 
-function harness({ linked = true, loginMode = false, pairPhone = '', pairing = async () => 'ABCD-EFGH', lookUpVersion = undefined } = {}) {
+function harness({ linked = true, loginMode = false, pairPhone = '', pairing = async () => 'ABCD-EFGH', lookUpVersion = undefined, extra = {} } = {}) {
   const c = clock();
   const sockets = []; const sent = []; const fatals = []; const lines = [];
   const creds = linked ? { me: { id: '15550009999:1@s.whatsapp.net' }, account: {} } : {};
@@ -48,13 +48,18 @@ function harness({ linked = true, loginMode = false, pairPhone = '', pairing = a
   const conn = createConnection({
     makeSocket, loadAuth: async () => ({ state: { creds, keys: {} }, saveCreds: async () => {} }),
     loginMode, pairPhone, state, say: l => lines.push(l), onFatal: (reason, extra) => fatals.push({ reason, ...extra }),
-    setTimer: c.setTimer, clearTimer: c.clearTimer, ...(lookUpVersion ? { lookUpVersion } : {}),
+    setTimer: c.setTimer, clearTimer: c.clearTimer, ...(lookUpVersion ? { lookUpVersion } : {}), ...extra,
   });
   const last = () => sockets.at(-1);
   const emit = u => { last().ev.emit('connection.update', u); return new Promise(r => setImmediate(r)); };
   const close = code => emit({ connection: 'close', lastDisconnect: { error: code == null ? new Error('x') : { output: { statusCode: code } } } });
-  return { c, conn, sockets, sent, fatals, lines, state, creds, emit, close, last, pairingCalls: () => pairingCalls };
+  /** The connection under the session failing, as the library reports it: its own wrapper, a status of its own making, the cause in `data`. */
+  const closeTransport = (cause, status = 500) => emit({ connection: 'close', lastDisconnect: { error: wrapped(cause, status) } });
+  return { c, conn, sockets, sent, fatals, lines, state, creds, emit, close, closeTransport, last, pairingCalls: () => pairingCalls };
 }
+
+const wrapped = (cause, status = 500) => ({ output: { statusCode: status }, message: `WebSocket Error (${cause?.message})`, data: cause });
+const PROXY_407 = Object.assign(new Error('the proxy refused to open the tunnel (HTTP 407)'), { code: 'PROXY_REFUSED', status: 407 });
 
 test('policy: fatal codes stop for good, everything else backs off', () => {
   for (const code of [401, 403, 405, 411, 440, 500]) {
@@ -81,6 +86,97 @@ test('policy: a rejected client version (405) may be looked up when that is allo
   // While linking, a lookup does not extend the three attempts.
   assert.equal(onClose({ code: 405, linked: false, attempt: MAX_LINK_ATTEMPTS - 1, canLookUpVersion: true }).action, 'lookup-version');
   assert.equal(onClose({ code: 405, linked: false, attempt: MAX_LINK_ATTEMPTS, canLookUpVersion: true }).action, 'exit');
+});
+
+test('policy: a failure of the connection under the session is never WhatsApp\'s verdict, whatever status the library gives it', () => {
+  // The library's 500 for "an error I do not recognise" must not be read as WhatsApp's 500, "bad session".
+  for (const code of [500, 401, 403, 405, 411, 440, 408, undefined]) {
+    for (const attempt of [1, 5, 50]) {
+      const d = onClose({ code, linked: true, attempt, transport: {}, canLookUpVersion: true });
+      assert.equal(d.action, 'reconnect', `${code}, attempt ${attempt}`);
+    }
+  }
+  assert.ok(onClose({ code: 500, linked: true, attempt: 20, transport: {}, rand: () => 0.5 }).delayMs === BACKOFF_MAX_MS, 'waited out at the usual pace');
+  // A server at WhatsApp's address answering the connection itself with "no": said as what it is, not repeated unattended.
+  for (const http of [400, 401, 403, 404, 405]) {
+    const d = onClose({ code: http, linked: true, attempt: 1, transport: { http }, canLookUpVersion: true });
+    assert.equal(d.action, 'exit', String(http));
+    assert.match(d.reason, new RegExp(`turned the connection away before any login \\(HTTP ${http}\\)\\. .*not about the linked session`));
+    assert.ok(!/log(ged)? out|Link (it )?again|npm run login/.test(d.reason), 'and never with advice to link again');
+  }
+  // "Not now" and server trouble are waited out.
+  for (const http of [408, 425, 429, 500, 502, 503]) assert.equal(onClose({ code: http, linked: true, attempt: 1, transport: { http } }).action, 'reconnect', String(http));
+  // While linking, the three attempts still count.
+  assert.equal(onClose({ code: 500, linked: false, attempt: MAX_LINK_ATTEMPTS, transport: {} }).action, 'exit');
+});
+
+test('telling the connection failing from WhatsApp speaking: by the library\'s wrapper, and with nothing of the error but a fixed word', () => {
+  assert.equal(transportFailure({ output: { statusCode: 500 }, message: 'Stream Errored (unknown)' }), null, 'a stream error is WhatsApp speaking');
+  assert.equal(transportFailure({ output: { statusCode: 403 }, message: 'Connection Failure', data: { reason: '403' } }), null);
+  assert.equal(transportFailure({ output: { statusCode: 440 } }), null);
+  assert.equal(transportFailure(new Error('x')), null);
+  assert.equal(transportFailure(undefined), null);
+  assert.deepEqual(transportFailure(wrapped(PROXY_407)), { what: 'PROXY_REFUSED' });
+  assert.deepEqual(transportFailure(wrapped(Object.assign(new Error('certificate has expired'), { code: 'CERT_HAS_EXPIRED' }))), { what: 'CERT_HAS_EXPIRED' });
+  assert.deepEqual(transportFailure(wrapped(Object.assign(new Error('x'), { code: 'ECONNRESET' }), 408)), { what: 'ECONNRESET' });
+  assert.deepEqual(transportFailure(wrapped(new Error('Unexpected server response: 403'), 403)), { what: 'HTTP 403', http: 403 });
+  // No code, or one that is not a plain word: nothing of the error is passed on.
+  assert.deepEqual(transportFailure(wrapped(new Error('ZZ secret detail ZZ'))), { what: 'no connection' });
+  assert.deepEqual(transportFailure(wrapped(Object.assign(new Error('x'), { code: 'not a code; drop table' }))), { what: 'no connection' });
+  assert.deepEqual(transportFailure(wrapped(undefined)), { what: 'no connection' });
+});
+
+test('the proxy refusing, a certificate problem, no route: the bridge reconnects with backoff and nothing is fatal', async () => {
+  const h = harness();
+  await h.conn.start();
+  await h.emit({ connection: 'open' });
+  for (let i = 1; i <= 12; i++) {
+    await h.closeTransport(i % 2 ? PROXY_407 : Object.assign(new Error('ZZ detail ZZ'), { code: 'CERT_HAS_EXPIRED' }));
+    assert.deepEqual(h.fatals, [], `drop ${i}`);
+    assert.equal(h.c.pending().length, 1, 'one reconnect scheduled');
+    assert.equal(h.state.lastError, `could not reach WhatsApp (${i % 2 ? 'PROXY_REFUSED' : 'CERT_HAS_EXPIRED'})`);
+    await h.c.advance(h.c.pending()[0].ms);
+    assert.equal(h.sockets.length, i + 1);
+  }
+  assert.ok(h.lines.some(x => /^could not reach WhatsApp \(PROXY_REFUSED\); reconnecting in \d+s \(attempt 1\)$/.test(x)), h.lines.join('\n'));
+  assert.ok(!h.lines.join('\n').includes('ZZ'), 'the error\'s own text is never repeated');
+  // An HTTP "no" to the connection itself stops the bridge, with no status code for anything to mistake for WhatsApp's.
+  await h.closeTransport(new Error('Unexpected server response: 403'), 403);
+  assert.equal(h.fatals.length, 1);
+  assert.equal(h.fatals[0].code, undefined);
+  assert.match(h.fatals[0].reason, /turned the connection away before any login \(HTTP 403\)/);
+});
+
+test('a version rejected before this start: the lookup comes first, and there is no login until it has named a different version', async () => {
+  const l = lookupStub();
+  const noted = [];
+  const h = harness({ lookUpVersion: l.fn, extra: { versionRejected: true, onVersionRejected: () => noted.push('noted') } });
+  await h.conn.start();
+  assert.equal(h.sockets.length, 0, 'no login with the version already refused');
+  assert.equal(l.calls.length, 1);
+  assert.deepEqual(noted, [], 'what the earlier run put on record stays as it wrote it');
+  assert.ok(h.lines.some(x => /the client version was rejected \(405\) before this start: WhatsApp no longer accepts this client version; asking web\.whatsapp\.com/.test(x)), h.lines.join('\n'));
+  await h.c.advance(3600_000);
+  assert.equal(h.sockets.length, 0, 'however long the answer takes');
+  await l.found('2.3000.1058888057');
+  await h.c.advance(h.c.pending()[0].ms);
+  assert.equal(h.sockets.length, 1, 'one login, with the version found');
+  // Refused as well: the end, like any second 405 in a row.
+  await h.close(405);
+  assert.equal(h.fatals.length, 1);
+  assert.equal(h.fatals[0].code, 405);
+  assert.equal(l.calls.length, 1);
+
+  // The moment to put a rejection on record is when it arrives, before the question is asked.
+  const l2 = lookupStub(), order = [];
+  const h2 = harness({ lookUpVersion: (...a) => { order.push('lookup'); return l2.fn(...a); }, extra: { onVersionRejected: () => order.push('noted') } });
+  await h2.conn.start();
+  await h2.close(405);
+  assert.deepEqual(order, ['noted', 'lookup']);
+  // Without a lookup there is nothing to ask first: the flag changes nothing, and the login goes ahead as configured.
+  const h3 = harness({ extra: { versionRejected: true } });
+  await h3.conn.start();
+  assert.equal(h3.sockets.length, 1);
 });
 
 test('policy: backoff doubles from 2s, is capped at 5 minutes, and jitter stays within ±20%', () => {

@@ -156,6 +156,11 @@ export const PAIR_PHONE = (() => {
   return String(raw).replace(/\D/g, '');
 })();
 
+/** `--acknowledge`: a person has dealt with a login WhatsApp refused; allow a start again. See refusal.js. */
+export const ACKNOWLEDGE = argv.includes('--acknowledge');
+/** Where a refused login is noted, so that it is not repeated after a restart of the bridge or of the machine. */
+export const REFUSAL_FILE = path.join(DATA_DIR, 'refused.json');
+
 /** Exit status for "do not restart me": bad config, unlinked, logged out, banned, replaced. */
 export const EXIT_FATAL = 78;
 

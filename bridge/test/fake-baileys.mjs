@@ -62,6 +62,12 @@ export default function makeWASocket(config) {
       if (step.close !== undefined) {
         closed = true;
         ev.emit('connection.update', { connection: 'close', lastDisconnect: { error: step.close === null ? new Error('lost') : { output: { statusCode: step.close }, message: 'closed' } } });
+      } else if (step.transport !== undefined) {
+        // The shape the library gives an error of the WebSocket, TLS or the tunnel under them (socket.js, mapWebSocketError):
+        // its own wrapper with a status of its own making (500 unless it knows better), the cause in `data`.
+        closed = true;
+        const cause = Object.assign(new Error(step.transport.http ? `Unexpected server response: ${step.transport.http}` : 'ZZTRANSPORTDETAILZZ'), step.transport.code ? { code: step.transport.code } : {});
+        ev.emit('connection.update', { connection: 'close', lastDisconnect: { error: { output: { statusCode: step.transport.http >= 400 ? step.transport.http : 500 }, message: `WebSocket Error (${cause.message})`, data: cause } } });
       } else if (step.linked) {
         Object.assign(config.auth.creds, { me: { id: '15550009999:7@s.whatsapp.net' }, account: { details: 'x' } });
       } else if (step.throw) {

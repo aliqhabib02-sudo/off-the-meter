@@ -90,7 +90,7 @@ server.registerTool('whatsapp_status', {
     unreadableLine(s),
     `phone re-send: ${s.phone_resend === 'on' ? 'on — the account\'s own phone is asked for a copy of a message this device cannot read'
       : 'off — unreadable messages are only counted'}`,
-    s.network === 'proxy' ? 'network: through the configured HTTP proxy (WhatsApp hosts only)' : '',
+    s.network === 'proxy' ? `network: through the configured HTTP proxy (WhatsApp hosts only)${s.proxy_error ? `; the proxy last answered ${oneLine(s.proxy_error)} instead of opening a tunnel` : ''}` : '',
     s.last_error ? `last error: ${oneLine(s.last_error)}` : '',
   ].filter(Boolean).join('\n'));
 }));
