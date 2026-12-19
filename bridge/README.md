@@ -237,6 +237,16 @@ login WhatsApp refused, not until `keeper.mjs acknowledge` (the note above), res
 no restart. `--dry-run` says what it would do. `status` and `stop` are the other
 commands; the header of the file has the details.
 
+**Check that it fits your machine before relying on it.** The keeper starts the bridge
+detached, which only helps where the machine stays up by itself and leaves a detached
+process alone. Some agent runtimes keep a machine only while a background step that they
+know about is running, and recycle it otherwise. On one of those a bridge started by the
+keeper was gone within minutes, and every scheduled `ensure` became one more login to
+WhatsApp: more than three an hour, against 1.5 when the runtime's own background step
+started `node src/bridge.js`. So count the `started the bridge` lines in the log over the
+first hours, and if there is one for nearly every scheduled run, stop using the keeper
+there (`keeper.mjs stop`) and start the bridge the way that runtime keeps alive.
+
 The environment file is read strictly, one `NAME=value` per line (`export`, quotes,
 blank lines and `#` comment lines are fine; anything after the `=` is the value,
 a trailing comment included). A line that

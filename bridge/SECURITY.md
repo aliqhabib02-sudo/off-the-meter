@@ -313,9 +313,18 @@ log lines, and a keeper that is killed takes nothing with it.
 | The bridge does not need its keeper to keep running. | Its log lines go into the log file through its own descriptor, not through a pipe the keeper holds, and a writer with nobody reading is not an error in the bridge (`quiet.js`). | keeper killed with SIGKILL: the bridge writes on and `ensure` starts no second one; `test/daemon.test.js`: the reader of the bridge's lines goes away |
 | An environment file others can read is refused. | Mode with any group or other bit set: nothing is started. | mode 644, and a missing file |
 
-Not covered by tests here: a real service manager's absence is simulated by not using one;
-the keeper has not run on the machine it was written for. `ensure --dry-run` exists so
-that can be looked at before anything is started there.
+Not covered by tests here: a real service manager's absence is simulated by not using one.
+`ensure --dry-run` exists so that a machine can be looked at before anything is started
+there.
+
+What happened on the machine it was written for, an agent runtime without a usable service
+manager: the keeper itself behaved as described (clean stops, one start per `ensure`, no
+status 78, nothing held), and it still made things worse. That runtime keeps its machine
+only while a background step it knows about is running. A detached bridge did not count,
+so the machine was recycled after nearly every scheduled run and the bridge logged in more
+than three times an hour instead of 1.5. It was taken out of use there the same night; the
+bridge is started by the runtime's own background step again. The keeper is for a machine
+that stays up by itself, and README, "Run as a service", says how to check.
 
 ### Reviewed before release
 

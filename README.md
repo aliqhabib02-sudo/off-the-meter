@@ -144,7 +144,7 @@ yet tested.
 
 | Part | State |
 |---|---|
-| Bridge | 229 automated tests, none of which contacts WhatsApp. In use in one live setup since December 2026; the version here (0.7.0) is newer than the one running there. |
+| Bridge | 229 automated tests, none of which contacts WhatsApp. In use in one live setup since December 2026. Its keeper for machines without a service manager is tested with a stand-in bridge; on the live setup's runtime it did not help (see below). |
 | Board builder, self-test, template filler | Run against a real Notion workspace and Slack channel. The builder creates nothing twice when run again. |
 | Back-office instructions | Generalized from the instructions a live setup runs. The generalized text itself has not yet been run as a scheduled task. |
 | Start call (front door starts a session) | Working in the live setup |
@@ -156,14 +156,17 @@ yet tested.
 | Agents other than Claude | Designed, not tested |
 
 Known open issue: the bridge has to run under something that keeps it alive. On an ordinary
-Linux host that is the `systemd` unit in [`bridge/deploy/`](bridge/deploy/). In the live
-setup there is no service manager the bridge can use: the agent runtime stops whatever a
-background step started about once an hour, replaces the whole machine now and then, and
-its `systemd` user manager is not reachable. For a machine like that the bridge comes with
-`bridge/deploy/keeper.mjs`, which a scheduled job calls: it starts the bridge independently
-of the job and follows the unit's rules. It is tested here with a stand-in bridge
-([`bridge/SECURITY.md`](bridge/SECURITY.md)) and has not yet run in the live setup. It
-cannot outlive a replaced machine; the next scheduled run starts the bridge again.
+Linux host that is the `systemd` unit in [`bridge/deploy/`](bridge/deploy/), and the bridge
+then restarts only when the host or the network does. The live setup has no service manager the bridge can use:
+the agent runtime stops background steps every hour, replaces the whole machine about every
+two, and keeps the machine only while a background step it knows about is running. There a
+watchdog job starts the bridge again each time, about 37 logins a day, and that is a limit
+of that runtime, not something the kit solves. `bridge/deploy/keeper.mjs` was written for
+machines without a service manager and tried there: a bridge it started detached was
+recycled with the machine within minutes, which was worse, so the live setup went back to
+the background step the same night. The keeper is for a machine that stays up by itself.
+[`agents/front-door/files/jobs/whatsapp-bridge-watchdog.md`](agents/front-door/files/jobs/whatsapp-bridge-watchdog.md)
+says how to tell which you have.
 
 ## Safety, in short
 

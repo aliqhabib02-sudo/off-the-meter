@@ -14,7 +14,7 @@ fills in your values and writes a ready copy to `rendered/front-door/files/`. Th
 | `scripts/socket_listener.py` | Keeps a Socket Mode connection open and writes the channel's events to `state/slack-events.jsonl` |
 | `jobs/whatsapp-action-poller.md` | The main job: every 15 minutes, turn new messages into rows and start the back office |
 | `jobs/morning-brief-merge.md` | Once a day: one brief for the human, the "needs you" list first |
-| `jobs/whatsapp-bridge-watchdog.md` | Only where the bridge cannot run under `systemd`. Calls `bridge/deploy/keeper.mjs` |
+| `jobs/whatsapp-bridge-watchdog.md` | Only where the bridge cannot run under `systemd` |
 | `jobs/email-action-poller.md` | Optional: the same workflow for mail |
 
 A job is a piece of text that your agent runtime runs on a schedule as instructions to the
