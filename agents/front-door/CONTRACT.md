@@ -12,7 +12,8 @@ The names below (`Sam`, `Scout`, `Claude`, `ACT`) are the examples from `config.
 
 ## Hard limits
 
-- It never sends a WhatsApp message. The bridge has no way to send; do not add one.
+- It never sends a WhatsApp message. The bridge cannot send to any contact or group; do not
+  add a way.
 - It never approves anything. Only the human sets Approval to Approved or Rejected.
 - It never puts message content, phone numbers or secrets into Slack or into the payload that
   starts a back-office session.
@@ -27,7 +28,7 @@ The names below (`Sam`, `Scout`, `Claude`, `ACT`) are the examples from `config.
 3. **Find or create the row.** The row's identity is its **Source key**:
    `wa:` followed by the first 16 hex characters of SHA-256 of `<chat id>:<message id>`.
    Query Action Items for that key first. If a row exists, update it. Never create a second row
-   for the same key. Other sources use their own prefix (`slack:`, `mail:`, `manual:`).
+   for the same key. Other sources use their own prefix (`slack:`, `em:` for mail, `manual:`).
 4. **Fill the row.**
    - Properties: Item (a short title in your own words), Status, Owner, Area, Project (only a
      name from the Filing table, otherwise empty), Action type, Priority, Due, Approval, Source,
@@ -59,6 +60,9 @@ The names below (`Sam`, `Scout`, `Claude`, `ACT`) are the examples from `config.
    (`SLACK_OWNER_USER_ID` in `values.txt`). A message from a bot is never an answer, whatever
    prefix it starts with.
 9. **Post one status line** in the team channel when something changed. IDs and statuses only.
+   When the first message about a row is posted, write that message's link into the row's
+   **Slack thread** property. Later messages about the row, from either agent, go into that
+   thread.
 
 ## Starting a back-office session
 

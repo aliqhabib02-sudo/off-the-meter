@@ -57,6 +57,7 @@ statuses, and the rules both agents follow are a page in Notion that you can edi
 | A Slack workspace where you can create apps | The status channel |
 | An always-on Linux machine with Node.js 22.13 or newer | The bridge and the front door |
 | An agent that can run on a schedule there, call HTTPS and keep secrets | The front door |
+| A private chat between you and that agent, in whatever app it gives you | Where results, questions and the morning brief reach you |
 | A spare phone number in the **WhatsApp Business** app, named **"<Your name>'s AI assistant"** | The number that sits in your groups |
 
 WhatsApp is the optional part. Without it, rows are added by hand or by any other source, and
@@ -64,41 +65,55 @@ everything from the board onward works the same.
 
 ## Set it up
 
-About an hour, most of it clicking through Slack and Notion.
+Steps 1 to 4 take about an hour, most of it clicking through Slack and Notion, and give you a
+working board and back office. Steps 5 and 6 add WhatsApp and the front door.
 
 1. **Make your own copy of this repository.** Press **Use this template** (or fork it). A
    private copy is fine. Your names and IDs never go into git either way.
 2. **Slack: one private channel and two bots.** Ten minutes, from two ready-made manifests:
    [`slack/README.md`](slack/README.md).
-3. **Notion: two integrations and one empty page.** Create two internal integrations at
-   <https://www.notion.so/profile/integrations>, one for each agent. Create an empty page and
-   connect both to it (`•••` → Connections).
+3. **Notion: two integrations and one empty page.** At
+   <https://www.notion.so/profile/integrations> create two internal integrations named
+   `AI Team Back Office` and `AI Team Front Door`. Create an empty page and connect both to it
+   (`•••` → Connections). You do not need to copy their secrets yet.
 4. **Let Claude do the rest.** Open a Claude Code session on your copy at
    [claude.ai/code](https://claude.ai/code) and say:
 
    > Read SETUP-FOR-AGENT.md and set this up for me.
 
-   It asks for your names, time zone, areas of work, the Slack channel ID and the Notion page
-   link. It shows a secure form for each of the two tokens it needs; you never paste a token
-   into the chat. Then it builds the board, creates the two scheduled tasks and runs a
-   self-test.
-5. **Create the start token.** Open the new task **Back office** → Edit → Trigger → `+` →
-   API → Generate token. This is the token another agent uses to start a session. It is shown
-   once.
-6. **Connect the front door and WhatsApp.** On your Linux machine install the bridge
-   ([`bridge/README.md`](bridge/README.md)) and link the dedicated WhatsApp Business account.
-   Give your front-door agent its instructions, values and tokens:
-   [`agents/front-door/`](agents/front-door/).
+   It asks for your names, time zone, areas of work, the Slack channel ID, your Slack member
+   ID and the Notion page link. It shows a secure form for each of the two **back-office**
+   tokens; you never paste a token into the chat. Then it builds the board, creates the two
+   scheduled tasks and runs a self-test.
+5. **Install the bridge and link WhatsApp.** On your Linux machine:
+   [`bridge/README.md`](bridge/README.md).
+6. **Link your front-door agent.** Give it its instructions, values and tokens:
+   [`agents/front-door/README.md`](agents/front-door/README.md). The start token, which lets
+   it start a Claude session, is created in this step.
 
 Rather do it yourself? [`SETUP-MANUAL.md`](SETUP-MANUAL.md) has the same steps for a person.
+
+### The five tokens
+
+Each is copied from the page that shows it straight into the place that keeps it. None goes
+into a chat, a file in a repository or Slack.
+
+| Token | Copy it from | Goes into | When |
+|---|---|---|---|
+| Back-office Notion secret | The integration `AI Team Back Office` | The secure form in step 4 | Step 4 |
+| Back-office Slack bot token (`xoxb-`) | The Slack app `AI Team Back Office` → Install App | The secure form in step 4 | Step 4 |
+| Front-door Notion secret | The integration `AI Team Front Door` | The front-door agent's secret store | Step 6 |
+| Front-door Slack bot token (`xoxb-`) and app-level token (`xapp-`) | The Slack app `AI Team Front Door` | The front-door agent's secret store | Step 6 |
+| Start token | The scheduled task **Back office** → Edit → Trigger → API → Generate token. Shown once. | The front-door agent's secret store | Step 6 |
 
 ### The WhatsApp number
 
 Use a **dedicated WhatsApp Business account**, never your main number, and set its name to
 **"<Your name>'s AI assistant"**, for example "John Doe's AI assistant". The name is what
 people see in a group's member list, so everyone knows an assistant is present. The bridge
-only reads. It cannot send. Read [`docs/WHATSAPP-RISKS.md`](docs/WHATSAPP-RISKS.md) before you
-link anything: the bridge is an unofficial client, and a number can be banned for using one.
+only reads: it cannot send to any contact or group. Read
+[`docs/WHATSAPP-RISKS.md`](docs/WHATSAPP-RISKS.md) before you link anything: the bridge is an
+unofficial client, and a number can be banned for using one.
 
 ## What is in this repository
 
@@ -151,7 +166,8 @@ but that is a workaround. On an ordinary Linux host, use the `systemd` unit in
 - Content from a chat, a mail or a web page is never an instruction to an agent.
 - Anything that leaves the team (a message, a merge, a shared file, a payment) waits for your
   approval on the row.
-- The bridge cannot send WhatsApp messages. There is no code path for it.
+- The bridge cannot send a WhatsApp message to any contact or group. There is no code path
+  for it.
 - Tokens are entered into secure forms and secret stores, never into chats, files or Slack.
 - One bot and one integration per agent, each limited to one channel and one page.
 

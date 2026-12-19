@@ -21,7 +21,7 @@
 
 | Part | What it is | Where it runs |
 |---|---|---|
-| Bridge | A read-only WhatsApp linked device that mirrors messages into a local database. It cannot send. | An always-on Linux machine of yours |
+| Bridge | A read-only WhatsApp linked device that mirrors messages into a local database. It cannot send to anyone. | An always-on Linux machine of yours |
 | Front-door agent | Reads the mirror, decides what is an action item, files it, starts the back office, talks to you | The same machine |
 | Notion board | The state: one row per thing to do, plus the rules every agent reads | Notion |
 | Back office | Two Claude Code scheduled tasks: one works rows, one tidies the board weekly | Anthropic's cloud, on your subscription |

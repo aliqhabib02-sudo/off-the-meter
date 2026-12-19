@@ -131,6 +131,7 @@ Use `create_trigger`. Read each prompt from the rendered file and pass it whole.
 | Each run | a new session | a new session |
 | Environment | the one from step 2 | the one from step 2 |
 | Connectors | only those named in step 1, otherwise none | none |
+| Notifications | push on | push on |
 
 Before creating, check that neither prompt still contains `{{`. If a task with one of these
 names already exists, show it to the person and ask before changing it; do not make a second.
@@ -161,21 +162,24 @@ Queued after a run, read the session's last message and
 
 ## Step 9. Hand over what only the person can do
 
-Give them this list, with their real values filled in:
+Give them this list, with their real values filled in. The files under `rendered/` exist only
+in this session, so the front door's copy is made again on its own machine (item 3).
 
-1. **Start token.** Open claude.ai/code/routines → **Back office** → menu next to its name →
-   **Edit** → in the **Trigger** row press `+` → **API** → **Generate token**. The token is
-   shown once. It goes into the front-door agent's secret store, never into a chat or a file
-   in a repository.
-2. **Repositories and model.** In the same edit page: add the repositories the back office may
-   change code in, and pick the model.
-3. **Front door.** Give the front-door agent `agents/front-door/CONTRACT.md` and
-   `LESSONS.md`, the folder `rendered/front-door/files/` and the file `rendered/values.txt`.
-   The steps are in `agents/front-door/README.md`. Put into its secret store:
-   its Slack bot token and app-level token, its Notion token, and the start token.
-4. **Bridge.** On the always-on Linux machine, follow `bridge/README.md`. Link a dedicated
+1. **Repositories and model.** At claude.ai/code/routines → **Back office** → menu next to its
+   name → **Edit**: add the repositories the back office may change code in, and pick the
+   model.
+2. **Bridge.** On the always-on Linux machine, follow `bridge/README.md`. Link a dedicated
    WhatsApp Business account whose name is "<their name>'s AI assistant", never their main
    number. Read `docs/WHATSAPP-RISKS.md` first.
+3. **Front door.** Follow `agents/front-door/README.md` on that machine. In short: clone their
+   copy of this repository there, save `config.json` and `ids.json` from the Notion page
+   Setup record (two code blocks, no secrets), run
+   `python3 scripts/render.py --config config.json --ids ids.json --strict`, and give the
+   agent `rendered/front-door/files/`, `rendered/values.txt`, `CONTRACT.md` and `LESSONS.md`.
+4. **Start token, last.** When the front door's secret store is ready to take it: in the
+   Back office task's edit page, in the **Trigger** row press `+` → **API** →
+   **Generate token**. The token is shown once. It goes straight into the front door's secret
+   store, never into a chat, a note or a file in a repository.
 5. **Register.** In the Notion database Keys and tokens, set Status to Active for each token
    that now exists. Set the two back-office rows yourself if step 5 passed.
 

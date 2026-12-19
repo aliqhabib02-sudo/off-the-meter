@@ -9,14 +9,15 @@ you see, the linked documentation is right.
 
 ## 1. Slack
 
-Follow [`slack/README.md`](slack/README.md): one private channel, two bots. Keep at hand the
-channel ID, the back-office bot token, and the front-door bot token and app-level token.
+Follow [`slack/README.md`](slack/README.md): one private channel, two bots. Note the channel
+ID and your own member ID. The tokens stay on Slack's pages until a later step asks for them.
 
 ## 2. Notion
 
 1. Open <https://www.notion.so/profile/integrations> → **New integration**. Name it
-   `AI Team Back Office`, choose your workspace, type **Internal**. Save, then copy its
-   **Internal Integration Secret**.
+   `AI Team Back Office`, choose your workspace, type **Internal**. Save. Its
+   **Internal Integration Secret** is the back office's Notion token; it stays on this page
+   until step 3 asks for it.
 2. Do the same again with the name `AI Team Front Door`.
 3. Create an empty page, for example `AI team board`. On that page open `•••` →
    **Connections** and add both integrations. Everything the builder creates goes inside this
@@ -43,7 +44,8 @@ python3 scripts/selftest.py   --config config.json --ids ids.json
 python3 scripts/render.py     --config config.json --ids ids.json
 ```
 
-The builder can be run again at any time: it creates nothing twice. `config.json`,
+The page link is the one from **Share** → **Copy link**. The builder can be run again at any
+time: it creates nothing twice. `config.json`,
 `ids.json` and `rendered/` stay on your computer; git ignores them. A copy of the first two is
 kept on the Notion page Setup record.
 
@@ -59,8 +61,8 @@ In Claude Code on the web (claude.ai/code), create a cloud environment named
   back-office bot token.
 - No environment variables, no setup script.
 
-Do not put either token into an environment variable: variables can be read by anything that
-runs in a session. A network secret cannot.
+Do not put either token into one of the cloud environment's variables: those can be read by
+anything that runs in a session. A network secret cannot.
 
 ## 5. The two scheduled tasks
 
@@ -73,9 +75,9 @@ Open <https://claude.ai/code/routines> → **New task**. Current steps:
    `rendered/back-office/back-office.prompt.txt`.
 2. Trigger → **Schedule** → custom cron: `CRON_TZ=<your time zone> 37 8,13,18 * * *`
    (three sweeps a day; without `CRON_TZ=` the times are UTC).
-3. Trigger → `+` → **API** → **Generate token**. The token is shown once. Store it where your
-   front-door agent keeps secrets. The address shown next to it contains the task's ID, which
-   starts with `trig_`.
+3. Trigger → `+` → **API**. The address it shows contains the task's ID, which starts with
+   `trig_`: note it. Do **not** press Generate token yet. The token is shown only once, so it
+   is made in step 7, when there is a secret store to put it in.
 4. Cloud environment: `ai-team-back-office`.
 5. Connectors: remove everything the back office does not need. All of your connectors are
    included by default.
@@ -91,8 +93,12 @@ The same, with the name `Weekly Notion sort`, the instructions from
 Then put the Back office task's ID into `config.json` as `back_office_trigger_id` and run:
 
 ```bash
-python3 scripts/render.py --config config.json --ids ids.json --strict
+python3 scripts/render.py     --config config.json --ids ids.json --strict
+python3 notion/build_board.py --config config.json --parent "<link to your page>"
 ```
+
+The second command creates nothing new. It refreshes the Notion page Setup record, so that the
+copy of `config.json` kept there includes the task's ID.
 
 ## 6. Prove the loop
 
@@ -104,16 +110,24 @@ Open the Back office task and press **Run now**. Within a few minutes the test r
 Items should be in Review with a result that starts with "For <your name>", and the channel
 should show one line from the back office.
 
+The two tokens are no longer needed in this terminal:
+
+```bash
+unset NOTION_TOKEN SLACK_BOT_TOKEN
+```
+
 ## 7. The front door and the bridge
 
 1. On your always-on Linux machine, install the bridge: [`bridge/README.md`](bridge/README.md).
    Link a **dedicated WhatsApp Business account** named "<Your name>'s AI assistant", for
    example "John Doe's AI assistant". Never link your main number. Read
    [`docs/WHATSAPP-RISKS.md`](docs/WHATSAPP-RISKS.md) first.
-2. Set up your front-door agent from [`agents/front-door/`](agents/front-door/): the steps
-   are in its README. It needs `rendered/front-door/files/` and `rendered/values.txt`, and in its secret store: its Slack bot token and app-level token,
-   its Notion token (the second integration), and the start token from step 5.
-3. In the Notion database Keys and tokens, set Status to Active for each token that exists.
+2. Set up your front-door agent: [`agents/front-door/README.md`](agents/front-door/README.md).
+   It needs `rendered/front-door/files/` and `rendered/values.txt`, and in its secret store its
+   Slack bot token and app-level token and its Notion token (the second integration).
+3. Now make the start token: the Back office task → Edit → Trigger → API → **Generate token**.
+   It is shown once. Put it straight into the front door's secret store.
+4. In the Notion database Keys and tokens, set Status to Active for each token that exists.
 
 ## If something fails
 

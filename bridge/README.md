@@ -165,6 +165,7 @@ rather than looping. Leftovers of an attempt that was never completed are moved 
 ## Run as a service
 
 ```bash
+mkdir -p ~/.config/systemd/user
 cp deploy/whatsapp-bridge.service ~/.config/systemd/user/
 # edit WorkingDirectory and the node path in ExecStart (command -v node)
 systemctl --user daemon-reload
@@ -242,7 +243,10 @@ its own encryption, checked against WhatsApp's key.
 
 ## Connect the agent
 
-Register `src/mcp.js` as a stdio MCP server with the same token and data directory:
+Register `src/mcp.js` as a stdio MCP server with the same token and data directory. This
+puts the token into the MCP client's config file: keep that file readable by your user only
+(mode 0600) and out of any repository, or have the client load the token from its secret
+store if it has one.
 
 ```json
 {

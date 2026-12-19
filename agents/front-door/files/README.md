@@ -2,7 +2,8 @@
 
 The helper scripts and job instructions of the one front door this kit has been run with,
 cleaned of names, IDs and secrets. `python3 scripts/render.py` (at the top of the repository)
-fills in your values and writes a ready copy to `rendered/front-door/files/`.
+fills in your values and writes a ready copy to `rendered/front-door/files/`. The folder
+`rendered/` is never committed, so the command is run on the machine that needs the copy.
 
 | File | What it is |
 |---|---|
@@ -21,17 +22,20 @@ agent. It is not a program. The scripts are what the agent calls while doing a j
 
 ## Using them
 
-1. Run `scripts/render.py` at the top of the repository, then copy
-   `rendered/front-door/files/` to the machine the front-door agent runs on.
-2. Give the agent its four secrets through its secret store, under the names in
-   `scripts/credentials.py`: `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `NOTION_TOKEN`,
-   `BACK_OFFICE_START_TOKEN`.
-3. Check each connection, from the copied folder:
+On the machine the front-door agent runs on, after `scripts/render.py` has written
+`rendered/front-door/files/` there (see [`../README.md`](../README.md), step 2):
+
+1. Give the agent its four secrets under the names in `scripts/credentials.py`:
+   `FRONT_DOOR_SLACK_BOT_TOKEN`, `FRONT_DOOR_SLACK_APP_TOKEN`, `FRONT_DOOR_NOTION_TOKEN` and
+   `BACK_OFFICE_START_TOKEN`. Use your runtime's secret store if it has one. If it only has
+   environment variables, keep them in a file that only your user can read (mode 0600),
+   outside any repository, loaded by the scheduler that starts the jobs.
+2. Check each connection, from the rendered folder:
    `python3 scripts/slack_bot.py auth-test` and
    `python3 scripts/notion.py source <Action Items data source ID from values.txt>`.
-4. Create one scheduled job per file in `jobs/`, with the text under the line as its
+3. Create one scheduled job per file in `jobs/`, with the text under the line as its
    instructions. Start `scripts/socket_listener.py` as a long-running process.
-5. Give the agent [`../CONTRACT.md`](../CONTRACT.md) and [`../LESSONS.md`](../LESSONS.md).
+4. Give the agent [`../CONTRACT.md`](../CONTRACT.md) and [`../LESSONS.md`](../LESSONS.md).
 
 ## What was changed from the files that run
 

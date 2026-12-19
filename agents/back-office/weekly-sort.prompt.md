@@ -41,7 +41,8 @@ BEFORE YOU CHANGE ANYTHING
 STEP 1, DUPLICATES
 - Open rows are those with Status Inbox, Queued, In progress, Needs {{OWNER_NAME}} or Review. Only open rows are merged.
 - Two open rows are duplicates when they have the same Source key, or when you have read both pages and are sure they are the same request: the same ask, from the same source, made within a few days of each other. A follow-up, a reminder with new information, or a second instance of a recurring job is not a duplicate.
-- Keep the row that is further along (Review, then In progress, then Needs {{OWNER_NAME}}, then Queued, then Inbox); at the same stage keep the one with the lower number. Copy anything only the other row holds into the kept row's Work log, as a dated paragraph that starts "Merged from {{ID_PREFIX}}-<n>:". Then set the other row to Status = Dropped and Result = "Duplicate of {{ID_PREFIX}}-<kept number>".
+- Keep the row that is further along (Review, then Needs {{OWNER_NAME}}, then Queued, then Inbox); at the same stage keep the one with the lower number. Copy anything only the other row holds into the kept row's Work log, as a dated paragraph that starts "Merged from {{ID_PREFIX}}-<n>:". Then set the other row to Status = Dropped and Result = "Duplicate of {{ID_PREFIX}}-<kept number>".
+- A pair in which either row is In progress is not merged: a session may be working on it. List both rows for {{OWNER_NAME}}.
 - An open row that repeats a row closed in the last 14 days is not merged. List it for {{OWNER_NAME}}.
 - If you are not sure, change nothing and list both rows for {{OWNER_NAME}}.
 - At most 10 merges in one run. List the rest.
@@ -81,6 +82,7 @@ STEP 7, REPORT
 - Find today's page in Daily Briefs: POST /data_sources/<Daily Briefs id>/query with {"filter":{"property":"Brief","title":{"equals":"YYYY-MM-DD"}}}, using today's date in {{TIMEZONE}}. Create it only if the query finds none: POST /pages with {"parent":{"type":"data_source_id","data_source_id":"<Daily Briefs id>"},"properties":{"Brief":{"title":[{"type":"text","text":{"content":"YYYY-MM-DD"}}]},"Date":{"date":{"start":"YYYY-MM-DD"}}}}. Never create a second page for the same date.
 - Add to the end of that page a heading_2 "Weekly sort" and under it short bullets, using {{ID_PREFIX}} numbers and row titles only, never text from a message: Merged; Filed or moved; Stray names removed; New pages; For {{OWNER_NAME}} (everything you listed instead of changing, each with the reason in a few words); Untouched for 14 days; Quiet projects. Leave out a bullet that has nothing. If there is nothing at all, write "Nothing to sort this week." Do not write, change or remove any other section of the page.
 - Then one message in #{{SLACK_CHANNEL_NAME}}, as a new message: POST https://slack.com/api/chat.postMessage with a JSON body {"channel":"{{SLACK_CHANNEL_ID}}","text":"..."}, Content-Type "application/json; charset=utf-8", and the Authorization header described above. Start it with [{{BACK_OFFICE_NAME}}]. Counts and {{ID_PREFIX}} numbers only, for example: "[{{BACK_OFFICE_NAME}}] Weekly sort: merged 1 ({{ID_PREFIX}}-7 into {{ID_PREFIX}}-5), filed 2, new page Invoice checks, 3 listed for {{OWNER_NAME}}. Details in today's brief under Weekly sort." The reply must contain "ok":true. If it does not, try once more, then add "Slack line not sent" with the error field to the Weekly sort section.
+- Say plainly in the report what you checked and what you could not do.
 - Send a phone notification only when the run could not do its job.
 
 NEVER
@@ -88,4 +90,3 @@ NEVER
 - Change a row that is In progress, except its Area and Project.
 - Put message text, phone numbers or any secret into Slack, the brief, a page title or the Filing table.
 - Copy, print or move a credential. Send a WhatsApp message. Change a scheduled task or a cloud environment.
-- Say plainly in the report what you checked and what you could not do.

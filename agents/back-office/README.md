@@ -41,6 +41,7 @@ that host, so nothing else has to be added to the allowed list.
 | API trigger | Yes. Its token is the start token the front door uses. | No |
 | Connectors | Only what the work needs. See below. | None |
 | Repositories | The ones the back office may change code in | None |
+| Completion notifications | Push on, if the task offers it. The instructions only notify when a row needs you or a run failed. | Push on |
 
 Notes:
 

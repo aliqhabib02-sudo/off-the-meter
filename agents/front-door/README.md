@@ -23,20 +23,35 @@ Nothing else has been tried.
 | Its Notion token | Your second Notion integration, connected to the board's page |
 | The start token | The "Back office" scheduled task's edit page: Trigger → `+` → API → Generate token |
 | The bridge | [`../../bridge/`](../../bridge/) on the same machine |
+| A way to reach you | A private chat between you and the agent, in whatever app it gives you. Results, questions and the morning brief arrive there. Not WhatsApp, and not the Slack channel. |
 
 None of the four tokens goes into a chat, a file in a repository or Slack. They go into the
 agent's secret store.
 
 ## Linking your agent, step by step
 
-1. Install the bridge on the machine and link the dedicated WhatsApp Business account
+On the machine the front-door agent runs on:
+
+1. Install the bridge and link the dedicated WhatsApp Business account
    ([`../../bridge/README.md`](../../bridge/README.md)). Connect your agent to the bridge's MCP
    server, or let it read the bridge's database read-only.
-2. Copy `rendered/front-door/files/` to the machine. Put the four tokens into the agent's
-   secret store.
-3. Check the connections: [`files/README.md`](files/README.md), "Using them".
-4. Create the scheduled jobs from `files/jobs/` and start the Slack listener.
-5. Give the agent `CONTRACT.md` and `LESSONS.md`, and tell it the board's rules page is the
+2. Get the filled-in files onto this machine. Clone your copy of this repository, then put
+   `config.json` and `ids.json` next to `config.example.json`:
+   - if you ran the setup on this machine, they are already there;
+   - otherwise copy them from the Notion page **Setup record** inside your board's page. It
+     holds both as code blocks. Neither contains a secret.
+
+   Then run `python3 scripts/render.py --config config.json --ids ids.json --strict`. It
+   needs no token and writes `rendered/front-door/files/` and `rendered/values.txt`.
+3. Put the front door's three tokens into the agent's secret store under the names in
+   [`files/scripts/credentials.py`](files/scripts/credentials.py), and check the connections:
+   [`files/README.md`](files/README.md), "Using them".
+4. Make the start token and put it straight into the same secret store: at
+   claude.ai/code/routines open **Back office** → Edit → in the **Trigger** row press `+` →
+   **API** → **Generate token**. It is shown once.
+5. Create the scheduled jobs from `rendered/front-door/files/jobs/` and start the Slack
+   listener.
+6. Give the agent `CONTRACT.md` and `LESSONS.md`, and tell it the board's rules page is the
    standing rules.
-6. Send a test message in a mirrored group and watch a row appear, move to Review, and come
+7. Send a test message in a mirrored group and watch a row appear, move to Review, and come
    back to you with a "For <your name>" block.

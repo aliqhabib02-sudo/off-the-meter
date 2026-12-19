@@ -81,10 +81,17 @@ def must(status, data, what):
 
 
 def page_id_from(value):
-    m = re.findall(r"[0-9a-fA-F]{32}", value.replace("-", ""))
-    if not m:
-        kit.die("--parent must be a Notion page ID or the page's URL")
-    h = m[-1].lower()
+    """Accept a page ID (with or without hyphens) or a page link, and return the ID with hyphens.
+
+    In a link the ID is the last 32 hex characters of the last path part, after the page's
+    title: .../My-page-title-0123456789abcdef0123456789abcdef?pvs=4. The title is cut off
+    first, so that a title ending in a letter a-f or a digit cannot shift the ID.
+    """
+    last = value.strip().split("?")[0].split("#")[0].rstrip("/").rsplit("/", 1)[-1]
+    compact = last.replace("-", "")
+    h = compact[-32:].lower()
+    if not re.fullmatch(r"[0-9a-f]{32}", h):
+        kit.die("--parent must be a Notion page ID or the page's link (open the page, Share, Copy link)")
     return f"{h[0:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}"
 
 
@@ -295,12 +302,16 @@ def main():
         body, missing = kit.render(template, kit.values(cfg, ids))
         if missing:
             kit.die("rules-page.template.md uses placeholders with no value: " + ", ".join(missing))
-        sections = re.split(r"(?m)^(?=## )", body)
-        for part in sections:
-            if part.strip():
-                must(*notion("PATCH", f"/pages/{parent}/markdown",
-                             {"type": "insert_content", "insert_content": {"content": part.strip() + "\n"}}),
-                     "Writing the rules text")
+        sections = [part for part in re.split(r"(?m)^(?=## )", body) if part.strip()]
+        # progress is saved after every section, so a run that stops halfway continues there
+        for number, part in enumerate(sections):
+            if number < ids.get("rules_sections_written", 0):
+                continue
+            must(*notion("PATCH", f"/pages/{parent}/markdown",
+                         {"type": "insert_content", "insert_content": {"content": part.strip() + "\n"}}),
+                 "Writing the rules text")
+            ids["rules_sections_written"] = number + 1
+            save()
         ids["rules_written"] = True
         save()
         print("rules text written")
@@ -387,6 +398,8 @@ def main():
     # 5. key register rows
     if not ids.get("keys_seeded"):
         for name, service, kind, used_by, what, access, stored, revoke in key_rows(cfg):
+            if name in ids.get("keys_added", []):
+                continue
             must(*notion("POST", "/pages", {
                 "parent": {"type": "data_source_id", "data_source_id": ids["keys_ds_id"]},
                 "properties": {
@@ -401,6 +414,8 @@ def main():
                     "Revoke or rotate": {"rich_text": text(revoke)},
                 },
             }), f"Adding the register row {name}")
+            ids.setdefault("keys_added", []).append(name)
+            save()
         ids["keys_seeded"] = True
         save()
         print("Keys and tokens register filled (names only)")

@@ -1,5 +1,8 @@
 # Security notes
 
+> Commit hashes in this document refer to the bridge's original development history,
+> which is not part of this repository. "The owner" is whoever runs the bridge.
+
 What was wrong with upstream `nelcolon/whatsapp-mcp@f695dcc`, what this fork does instead,
 and which test proves each point. Then the same for this fork's own first version
 (`97518ff`), which a second, adversarial audit showed was not as closed as it claimed. Then

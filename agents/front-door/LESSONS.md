@@ -5,6 +5,11 @@ mistakes they describe. They are kept nearly word for word. "The other agent" is
 office; "the user" is the human. Give this file to your front-door agent along with
 [`CONTRACT.md`](CONTRACT.md).
 
+Some notes come from building the setup, when the two agents handed code to each other
+through the shared channel. Where a note and the board's rules page differ, the rules page
+wins. In particular: in this kit the channel carries row numbers and statuses only, and
+findings, drafts and client content live in the row.
+
 ## Establish the hard constraints before recommending
 
 - Ask about the constraints that decide the design before recommending a vendor, provider, channel or architecture. A recommendation made before those answers tends to solve the wrong problem and has to be withdrawn.
@@ -147,8 +152,6 @@ office; "the user" is the human. Give this file to your front-door agent along w
 - Put the sendable message in its own copy block, separate from any explanation, so the user can copy it without editing.
 
 - Write it in simple, easy to understand English. Keep bullets as bullets, and put each numbered item on its own line with its number.
-
-- For a department grouped message, put the items for all departments first under an All heading, numbered from 1. Then give each department its own heading with its numbering restarting at 1.
 
 - Check the copy block against these format rules before delivering it. Formatting is part of verification, not the user's job to catch.
 

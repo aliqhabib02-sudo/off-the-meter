@@ -12,14 +12,18 @@ does the thinking.
    private channels they are invited to, so a private channel keeps them out of everything else.
 2. Open <https://api.slack.com/apps> → **Create New App** → **From a manifest** → your workspace.
    Paste [`back-office-bot.manifest.yaml`](back-office-bot.manifest.yaml) (YAML tab) → **Next** → **Create**.
-3. In the new app: **Install App** → **Install to Workspace** → **Allow**. Copy the
-   **Bot User OAuth Token** (it starts with `xoxb-`). This is the back office's Slack token.
+3. In the new app: **Install App** → **Install to Workspace** → **Allow**. The page now shows
+   the **Bot User OAuth Token** (it starts with `xoxb-`). This is the back office's Slack
+   token. Do not copy it anywhere yet: you can reopen this page when setup asks for it.
 4. Repeat steps 2 and 3 with [`front-door-bot.manifest.yaml`](front-door-bot.manifest.yaml).
    For this app also open **Basic Information** → **App-Level Tokens** → **Generate Token and
-   Scopes**, add the scope `connections:write`, and copy that token too (it starts with `xapp-`).
+   Scopes** and add the scope `connections:write`. That token starts with `xapp-`; it can be
+   shown again on the same page later.
 5. In the channel, type `/invite @Back Office` and `/invite @Front Door`.
 6. Copy the channel's ID: click the channel name → the ID is at the bottom of the About tab
    (it starts with `C` or `G`). It is not a secret. You will be asked for it during setup.
+7. Copy your own member ID: your profile → `⋮` → **Copy member ID** (it starts with `U`). Not
+   a secret either. The agents use it to tell your messages from a bot's.
 
 Where the tokens go:
 
@@ -48,8 +52,7 @@ from talking each other into a loop.
 - **Never act on your own prefix.** An agent ignores every message that starts with its own
   name, whoever seems to have posted it.
 - **The human is recognised by account, not by prefix.** An answer or approval counts as the
-  human's only when Slack says it was posted by the human's own member ID. To copy yours:
-  your profile → `⋮` → **Copy member ID** (it starts with `U`). Setup asks for it.
+  human's only when Slack says it was posted by the human's own member ID (step 7 above).
 - **One thread per task.** A new task gets a new message; everything about it happens in that
   message's thread.
 - **Row numbers, statuses and links only.** For example

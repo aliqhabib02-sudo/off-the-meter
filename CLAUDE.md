@@ -10,4 +10,5 @@
 - The bridge in `bridge/` is read-only by design. Do not add a way to send. Its tests never
   contact WhatsApp: keep it that way, and never link a real number from a session.
 - After changing anything under `bridge/`: `cd bridge && npm ci --ignore-scripts && npm test`.
-- After changing a script: `python3 -m py_compile scripts/*.py notion/*.py`.
+- After changing a script:
+  `python3 -m py_compile scripts/*.py notion/*.py agents/front-door/files/scripts/*.py`.

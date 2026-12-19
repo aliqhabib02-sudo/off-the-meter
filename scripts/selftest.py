@@ -83,6 +83,15 @@ def main():
 
     if args.queue and ok:
         o, b = cfg["owner_name"], cfg["back_office_name"]
+        # one waiting test row is enough: do not add a second while the first is still Queued
+        s, d = call("POST", f"https://api.notion.com/v1/data_sources/{ids['action_items_ds_id']}/query", ntoken,
+                    {"filter": {"and": [{"property": "Source key", "rich_text": {"equals": "manual:selftest"}},
+                                        {"property": "Status", "status": {"equals": "Queued"}}]}}, nh)
+        waiting = d.get("results", []) if s == 200 else []
+        if waiting:
+            num = (waiting[0].get("properties", {}).get("ID", {}).get("unique_id") or {}).get("number")
+            print(f"ok    a test row is already waiting: {cfg['id_prefix']}-{num}. No second one was added.")
+            sys.exit(0)
 
         def h(t):
             return {"object": "block", "type": "heading_2", "heading_2": {"rich_text": [{"type": "text", "text": {"content": t}}]}}
