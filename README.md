@@ -158,10 +158,11 @@ yet tested.
 Known open issue: the bridge has to run under something that keeps it alive. On an ordinary
 Linux host that is the `systemd` unit in [`bridge/deploy/`](bridge/deploy/), and the bridge
 then restarts only when the host or the network does. The live setup has no service manager the bridge can use:
-the agent runtime stops background steps every hour, replaces the whole machine about every
-two, and keeps the machine only while a background step it knows about is running. There a
-watchdog job starts the bridge again each time, about 37 logins a day, and that is a limit
-of that runtime, not something the kit solves. `bridge/deploy/keeper.mjs` was written for
+the agent runtime replaces the whole machine about every two hours and keeps it only while
+a background step it knows about is running. There a watchdog job starts the bridge again
+each time. With bridge 0.6.0 that came to about 37 logins a day, because the bridge also
+stopped once an hour; in the first seven hours with 0.7.0 it was one about every two hours.
+The restarts that remain are a limit of that runtime, not something the kit solves. `bridge/deploy/keeper.mjs` was written for
 machines without a service manager and tried there: a bridge it started detached was
 recycled with the machine within minutes, which was worse, so the live setup went back to
 the background step the same night. The keeper is for a machine that stays up by itself.

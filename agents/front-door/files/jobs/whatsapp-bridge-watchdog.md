@@ -15,9 +15,10 @@
     was tried first: the machine was recycled after every run, the bridge lived less than
     15 minutes and logged in more than three times an hour, against 1.5 with the background
     step. It was put back the same night.
-- Expect restarts you cannot prevent on such a runtime. The live one stops background steps
-  every hour and replaces the machine about every two, which comes to about 37 logins a
-  day. If that is too many for your number, run the bridge on a host with `systemd`.
+- Expect restarts you cannot prevent on such a runtime. The live one replaces the machine
+  about every two hours, so the bridge logs in about twelve times a day at best (it was
+  about 37 a day with bridge 0.6.0, which also stopped once an hour there). If that is too
+  many for your number, run the bridge on a host with `systemd`.
 - The run must finish quickly: check once, act, log, exit. Do not wait inside a run.
 
 ---
