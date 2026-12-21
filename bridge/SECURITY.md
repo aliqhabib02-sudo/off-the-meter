@@ -326,6 +326,14 @@ than three times an hour instead of 1.5. It was taken out of use there the same 
 bridge is started by the runtime's own background step again. The keeper is for a machine
 that stays up by itself, and README, "Run as a service", says how to check.
 
+One change of this version did help there, and it came out of the review, not out of the
+design. Under 0.6.0 the bridge on that machine stopped about once an hour on top of the
+machine replacements, about 37 restarts a day, and none of the hourly stops was ever noted
+with a signal. Under 0.7.0, started the same way, the hourly stops have not come back:
+15 restarts in the first 31 hours, all about two hours apart, which is the machine being
+replaced. The likely cause, not proven because the old output was not kept: 0.6.0 ended
+when whatever read its status lines went away, and 0.7.0 does not (`quiet.js`).
+
 ### Reviewed before release
 
 v0.7.0 was reviewed adversarially by a second reader before anyone ran it. What that

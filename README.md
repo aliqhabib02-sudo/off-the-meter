@@ -161,8 +161,9 @@ then restarts only when the host or the network does. The live setup has no serv
 the agent runtime replaces the whole machine about every two hours and keeps it only while
 a background step it knows about is running. There a watchdog job starts the bridge again
 each time. With bridge 0.6.0 that came to about 37 logins a day, because the bridge also
-stopped once an hour; in the first seven hours with 0.7.0 it was one about every two hours.
-The restarts that remain are a limit of that runtime, not something the kit solves. `bridge/deploy/keeper.mjs` was written for
+stopped once an hour; over the first 31 hours with 0.7.0 it was 15 restarts, one about
+every two hours, or about 12 a day. The restarts that remain are a limit of that runtime,
+not something the kit solves. `bridge/deploy/keeper.mjs` was written for
 machines without a service manager and tried there: a bridge it started detached was
 recycled with the machine within minutes, which was worse, so the live setup went back to
 the background step the same night. The keeper is for a machine that stays up by itself.
