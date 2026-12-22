@@ -146,7 +146,7 @@ yet tested.
 |---|---|
 | Bridge | 229 automated tests, none of which contacts WhatsApp. In use in one live setup since December 2026. Its keeper for machines without a service manager is tested with a stand-in bridge; on the live setup's runtime it did not help (see below). |
 | Board builder, self-test, template filler | Run against a real Notion workspace and Slack channel. The builder creates nothing twice when run again. |
-| Back-office instructions | Generalized from the instructions a live setup runs. The generalized text itself has not yet been run as a scheduled task. |
+| Back-office instructions | Generalized from the instructions a live setup runs. The generalized text was run once as a scheduled task on a scratch board built by this kit (December 2026): a sweep that was also a morning run took the self-test row from Queued to Review and wrote the hand-back block, its part of the day's brief and one Slack line, in about a minute and without help. Not run in the generalized form: a start that names rows, Google files, code rows, the approval paths. One sentence was added after that run (Work log times are read from the clock), because the run wrote estimated times. |
 | Start call (front door starts a session) | Working in the live setup |
 | Back-office Slack bot manifest | Same permissions as the bot in the live setup |
 | Front-door Slack bot manifest (Socket Mode) | Not tested as a manifest |
