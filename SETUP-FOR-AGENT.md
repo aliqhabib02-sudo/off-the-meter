@@ -175,7 +175,7 @@ in this session, so the front door's copy is made again on its own machine (item
    copy of this repository there, save `config.json` and `ids.json` from the Notion page
    Setup record (two code blocks, no secrets), run
    `python3 scripts/render.py --config config.json --ids ids.json --strict`, and give the
-   agent `rendered/front-door/files/`, `rendered/values.txt`, `CONTRACT.md` and `LESSONS.md`.
+   agent `rendered/front-door/files/`, `rendered/values.txt`, `CONTRACT.md` and `OPERATING-NOTES.md`.
 4. **Start token, last.** When the front door's secret store is ready to take it: in the
    Back office task's edit page, in the **Trigger** row press `+` → **API** →
    **Generate token**. The token is shown once. It goes straight into the front door's secret

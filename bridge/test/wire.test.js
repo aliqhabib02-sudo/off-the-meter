@@ -4,8 +4,8 @@
 //
 // "bridge" is the socket exactly as src/socket.js + lockDown() build it by default.
 // "strict" is the same with WA_MCP_PHONE_RESEND=0.
-// "control" is the configuration from before the second audit: it must show
-// the problems, otherwise this test would prove nothing.
+// "control" is a Baileys socket built the ordinary way, without this bridge's
+// hardening: it must show the problems, otherwise this test would prove nothing.
 // "proxy" is "bridge" with WA_MCP_PROXY=1: the library dials WhatsApp's real
 // address and reaches the same local endpoint through the bridge's tunnel and
 // a stand-in proxy. Only the route may differ.
@@ -200,7 +200,7 @@ test('bridge: nothing reaches stdout or stderr, and log lines carry no id, numbe
   }
 });
 
-test('control: the pre-audit configuration shows every one of these problems, so the harness can see them', () => {
+test('control: a socket without the bridge\'s hardening shows every one of these problems, so the harness can see them', () => {
   const sent = all(control);
   // Re-sent as the account owner: the contact's own message back to them, and a member's message to the whole group.
   assert.ok(control.steps.retryReceipt.some(s => /^<message id="AC0000000000000000000001" to="199990002222@lid"/.test(s)));

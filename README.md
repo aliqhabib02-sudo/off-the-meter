@@ -125,7 +125,7 @@ unofficial client, and a number can be banned for using one.
 | [`notion/`](notion/) | The rules page and the script that builds the board |
 | [`slack/`](slack/) | Bot manifests and the message rules that stop bots looping |
 | [`agents/back-office/`](agents/back-office/) | Instructions for the two Claude scheduled tasks |
-| [`agents/front-door/`](agents/front-door/) | What a front-door agent must do, with reference scripts, job instructions and lessons |
+| [`agents/front-door/`](agents/front-door/) | What a front-door agent must do, with reference scripts, job instructions and operating notes |
 | [`agents/ADDING-AN-AGENT.md`](agents/ADDING-AN-AGENT.md) | Adding or swapping agents, including non-Claude ones |
 | [`bridge/`](bridge/) | The read-only WhatsApp bridge and its tests |
 | [`scripts/`](scripts/) | Fill the templates, self-test, and a check that nothing personal is committed |
@@ -140,35 +140,24 @@ agents (an OpenAI-based one, a Grok-based one, a second Claude) can join the sam
 channel: [`agents/ADDING-AN-AGENT.md`](agents/ADDING-AN-AGENT.md). That path is designed, not
 yet tested.
 
-## What has been tested, and what has not
+## What is tested, and what is not
 
-| Part | State |
-|---|---|
-| Bridge | 229 automated tests, none of which contacts WhatsApp. In use in one live setup since December 2026. Its keeper for machines without a service manager is tested with a stand-in bridge; on the live setup's runtime it did not help (see below). |
-| Board builder, self-test, template filler | Run against a real Notion workspace and Slack channel. The builder creates nothing twice when run again. |
-| Back-office instructions | Generalized from the instructions a live setup runs. The generalized text was run once as a scheduled task on a scratch board built by this kit (December 2026): a sweep that was also a morning run took the self-test row from Queued to Review and wrote the hand-back block, its part of the day's brief and one Slack line, in about a minute and without help. Not run in the generalized form: a start that names rows, Google files, code rows, the approval paths. One sentence was added after that run (Work log times are read from the clock), because the run wrote estimated times. |
-| Start call (front door starts a session) | Working in the live setup |
-| Back-office Slack bot manifest | Same permissions as the bot in the live setup |
-| Front-door Slack bot manifest (Socket Mode) | Not tested as a manifest |
-| Front-door helper scripts | Cleaned from the ones a live front door runs. The Slack and Notion helpers were run after cleaning; the start helper was checked without making a start call; the Slack listener was not re-run. |
-| Front-door job instructions | Cleaned from live ones. Not run in their cleaned form. |
-| Google Sheets and Docs as results | Written into the instructions; not yet seen in an unattended run |
-| Agents other than Claude | Designed, not tested |
+- **Bridge.** Covered by an automated test suite that never contacts WhatsApp. A real link,
+  your proxy if you use one, and the phone's answer to the one request the bridge may send
+  are first seen on your machine.
+- **Board builder, self-test, template filler.** Checked against a real Notion workspace and
+  Slack channel. The builder creates nothing twice when run again.
+- **Back-office instructions.** Checked on a board built by this kit with a sweep that worked
+  a queued row to Review. Not checked in this form: a start that names rows, Google Sheets and
+  Docs as results, code rows, the approval paths.
+- **Front-door files.** The Slack and Notion helpers were run against both services. The
+  start helper, the Slack listener, the job texts and the Socket Mode manifest were not.
+- **Agents other than Claude.** Designed, not tested.
 
-Known open issue: the bridge has to run under something that keeps it alive. On an ordinary
-Linux host that is the `systemd` unit in [`bridge/deploy/`](bridge/deploy/), and the bridge
-then restarts only when the host or the network does. The live setup has no service manager the bridge can use:
-the agent runtime replaces the whole machine about every two hours and keeps it only while
-a background step it knows about is running. There a watchdog job starts the bridge again
-each time. With bridge 0.6.0 that came to about 37 logins a day, because the bridge also
-stopped once an hour; over the first 31 hours with 0.7.0 it was 15 restarts, one about
-every two hours, or about 12 a day. The restarts that remain are a limit of that runtime,
-not something the kit solves. `bridge/deploy/keeper.mjs` was written for
-machines without a service manager and tried there: a bridge it started detached was
-recycled with the machine within minutes, which was worse, so the live setup went back to
-the background step the same night. The keeper is for a machine that stays up by itself.
-[`agents/front-door/files/jobs/whatsapp-bridge-watchdog.md`](agents/front-door/files/jobs/whatsapp-bridge-watchdog.md)
-says how to tell which you have.
+The bridge has to run under something that keeps it alive. On an ordinary Linux host that is
+the `systemd` unit in [`bridge/deploy/`](bridge/deploy/). Where there is no service manager,
+see [`agents/front-door/files/jobs/whatsapp-bridge-watchdog.md`](agents/front-door/files/jobs/whatsapp-bridge-watchdog.md),
+and expect one more login to WhatsApp every time such a machine is replaced.
 
 ## Safety, in short
 

@@ -4,7 +4,7 @@ Credits
 
   The WhatsApp bridge in bridge/ started as a fork of whatsapp-mcp by Nelson
   (https://github.com/nelcolon/whatsapp-mcp, MIT License), taken at commit f695dcc.
-  It has since been rewritten to be read-only and hardened; what changed and why is in
+  It has since been rewritten to be read-only; what it guarantees is described in
   bridge/SECURITY.md. The original copyright notice is kept in bridge/LICENSE and in
   the LICENSE file at the top of this repository.
 

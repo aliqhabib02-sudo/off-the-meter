@@ -6,13 +6,12 @@ is an action item, files it on the board, starts the back office and talks to th
 | File | Read it for |
 |---|---|
 | [`CONTRACT.md`](CONTRACT.md) | What a front door has to do. It does not depend on which agent product you use. **Start here.** |
-| [`files/`](files/) | The helper scripts and job instructions of the one front door this kit has been run with, cleaned of names, IDs and secrets |
-| [`LESSONS.md`](LESSONS.md) | Rules that front door wrote for itself after its mistakes. Worth giving to yours. |
+| [`files/`](files/) | Reference helper scripts and job instructions for a front door |
+| [`OPERATING-NOTES.md`](OPERATING-NOTES.md) | Working rules beyond the contract. Worth giving to your agent. |
 
-The reference files come from an agent runtime that provides three things: a persistent Linux
+The reference files assume an agent runtime that provides three things: a persistent Linux
 home on the machine that runs the bridge, a scheduler that runs a piece of text as the agent's
 instructions on a cron cadence, and a secret store. Any runtime with those three can use them.
-Nothing else has been tried.
 
 ## What the front door needs from the rest of the setup
 
@@ -51,7 +50,7 @@ On the machine the front-door agent runs on:
    **API** → **Generate token**. It is shown once.
 5. Create the scheduled jobs from `rendered/front-door/files/jobs/` and start the Slack
    listener.
-6. Give the agent `CONTRACT.md` and `LESSONS.md`, and tell it the board's rules page is the
+6. Give the agent `CONTRACT.md` and `OPERATING-NOTES.md`, and tell it the board's rules page is the
    standing rules.
 7. Send a test message in a mirrored group and watch a row appear, move to Review, and come
    back to you with a "For <your name>" block.

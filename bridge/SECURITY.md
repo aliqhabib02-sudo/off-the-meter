@@ -1,64 +1,34 @@
 # Security notes
 
-> Commit hashes in this document refer to the bridge's original development history,
-> which is not part of this repository. "The owner" is whoever runs the bridge.
+What the bridge guarantees, how, and which test proves each point. "The owner" is whoever
+runs the bridge. Run `npm test` to check all of it; nothing in the test suite contacts
+WhatsApp or any other host.
 
-What was wrong with upstream `nelcolon/whatsapp-mcp@f695dcc`, what this fork does instead,
-and which test proves each point. Then the same for this fork's own first version
-(`97518ff`), which a second, adversarial audit showed was not as closed as it claimed. Then
-the one deliberate exception to "never sends" that the owner asked for after `bd4982a`: a
-request to the account's own phone for a copy of a message this device could not read.
-Last, an opt-in way to reach WhatsApp through an HTTP proxy, for a machine with no other
-way out. Then what keeps a refused login from being repeated, and the keeper for machines without
-a usable service manager. Run `npm test` to check all of it; nothing in the test suite contacts WhatsApp or
-any other host.
+## What the bridge guarantees
 
-## Findings in upstream and their fixes
-
-| # | Upstream | Here | Proof |
+| # | Guarantee | How | Proof |
 |---|---|---|---|
-| C1 | The bridge API had no authentication unless `WA_MCP_TOKEN` happened to be set, and accepted requests any web page could make from a browser on the same machine. `/send_file` took a path, so a page could send the session keys to any number. | The token is mandatory (≥ 32 chars) on every route; the bridge exits with status 78 before touching disk or network if it is missing. Since the second audit it is no longer sent at all: requests and answers are signed with it (see A4 below). Requests with an `Origin` or `Sec-Fetch-Site` header, a `Host` other than `127.0.0.1:<port>`/`localhost:<port>`, or a POST body that is not `application/json` are refused. There is no route that reads a file path. | `test/api.test.js`, `test/daemon.test.js` |
-| H1 | `WA_MCP_READONLY=1` only hid MCP tools. `/send`, `/send_file`, `/read`, `/presence` stayed live in the daemon. | Those routes and the code behind them are deleted. The API has two routes: `GET /status`, `POST /download`. The Baileys socket is wrapped by `lockDown()` (`src/wa.js`): every function on it except `groupMetadata`, `requestPairingCode`, `end` and the narrow `askPhoneToResend` described below is replaced with one that throws, and the rest of the program only ever sees a frozen object with those four plus `ev` and `user`. There is no read-only flag to turn off. | `test/readonly.test.js`, `test/api.test.js`, `test/daemon.test.js` |
-| H2 | Media was saved under a name built from the message id and file name, both chosen by the sender: path traversal out of the media directory. | `safeMediaPath()` (`src/guards.js`) builds the name from a sanitised id and a whitelisted extension and checks containment. The download source is fixed (see A3 below). Files are streamed to a `.part` file with a size cap and renamed. | `test/api.test.js` |
-| M1 | Any disconnect, including being logged out, reconnected after a fixed short delay forever and re-requested a pairing code or QR each time. | `src/reconnect.js`: 401 / 403 / 411 / 440 / 500 stop the process (status 78). 405 (client version rejected) gets a lookup of the current version and one more login, then stops the same way (see "The version lookup after a 405"). Other drops back off 2 s → 5 min with jitter, one socket at a time. Linking happens only with `--login --phone`, the code is requested once per run, and a bridge that finds itself unlinked exits. | `test/reconnect.test.js`, `test/daemon.test.js` |
-| M2 | Send tools were exposed to an agent that also reads untrusted message text (prompt injection could trigger sends). | No send tools exist. Transcript rendering marks continuation lines so a message cannot imitate another line; names and file names are flattened to one line. The MCP instructions tell the reader that transcript content is data. | `test/readonly.test.js`, `test/ingest.test.js` |
-| M3 | The blocklist matched only the name known at the moment a message arrived, missed LID-addressed chats, and never removed data already stored. | Persistent `blocked` table; matching on JID, phone number, saved name, WhatsApp name and group subject; LID and phone-number addresses of one person are linked; a late match purges earlier rows and truncates the WAL; reads filter as well. | `test/blocklist.test.js` (scans the raw database files for the blocked text) |
-| M4 | `/presence` and "typing" calls made the device visibly active. | Removed. `markOnlineOnConnect` is `false`, so Baileys announces `unavailable` and acknowledges deliveries as `inactive`. | `test/readonly.test.js`, `test/daemon.test.js` |
-| L | Version looked up from GitHub at start-up; QR via an extra dependency; data directories created with the default umask; Baileys logging configurable down to protocol traces; raw error objects printed; caret-ranged dependencies with 13 open advisories. | Nothing is fetched from GitHub or at start-up (the version comes from the library or `WA_MCP_WA_VERSION`; after a 405, and only then, from WhatsApp's own host, see "The version lookup after a 405"); pairing code only, `qrcode-terminal` removed; `umask 077`, directories forced to 0700; log level clamped to `warn` or quieter, and nothing Baileys attaches to a log call is written (see A2 below); errors are reported by code or class name only; every dependency pinned exactly, `npm audit` reports 0. | `test/daemon.test.js`, `test/egress.test.js` |
-
-## Second audit: findings in `97518ff` and their fixes
-
-Three independent adversarial reviews of the first version, one of which drove the real
-Baileys library over a loopback socket. Nothing below was found by the first version's
-tests, because those used a fake socket: they proved the bridge's own code never sends, and
-said nothing about what the library does by itself.
-
-| # | Sev. | In `97518ff` | Now | Proof |
-|---|---|---|---|---|
-| A1 | High | **The account could be made to send.** Baileys keeps every received message in a cache and re-sends one when it gets a "retry" receipt naming its id. Any contact — or any member of a shared group — could make the account re-send a message as its owner, to them or to the whole group. `lockDown()` did not help: the library calls its own internals, not the wrapped object. | The socket is configured so there is nothing to re-send and no way to send it (`src/socket.js`): the cache is off, `getMessage` returns nothing, and `patchMessageBeforeSending` — which every outgoing message passes through — refuses. The request to the owner's phone ("re-send what I could not read") is itself a message stanza; Baileys is never allowed to make it by itself. Since `bd4982a` the bridge may make it under the conditions in the next section, and `WA_MCP_PHONE_RESEND=0` closes it again. | `test/wire.test.js` (real library; the old configuration is run as a control and does re-send) |
-| A2 | High | **Signal session keys in the journal.** A dependency of Baileys (libsignal) prints complete session records with `console.info` when a session is replaced. The log redaction did not apply to it. Baileys' own warnings also carried sender ids, message ids and group ids in fields the redaction did not cover. | `src/quiet.js` makes `console` silent for the whole process, before anything else is loaded; the unit also discards stdout. `src/log.js` no longer redacts by field name: it writes only Baileys' fixed description of an event, scrubbed of anything that looks like an id or number, plus the error's class and code. | `test/log.test.js`, `test/wire.test.js` |
-| A3 | High | **Download source check could be bypassed; a network error could crash the daemon.** A crafted message could carry a second media description or a `url` that Baileys preferred over the checked path, and redirects were followed: a blind request to any `*.whatsapp.*` host or to this machine. A connection dropped mid-download raised an unhandled stream error and the bridge exited. | The bridge has its own downloader (`src/media.js`). The address is always `https://mmg.whatsapp.net` + the path from the message; a host named in the message is never used; redirects are errors. The file is authenticated with the message's key (the 10-byte HMAC WhatsApp appends) before it is kept. All streams run in one pipeline, so any failure is an ordinary 502. Only the few fields a download needs are stored for a message, re-encoded and size-capped. | `test/media.test.js`, `test/api.test.js`, `test/daemon.test.js` |
-| A4 | High | **The MCP server sent the token to whoever held the port**, and believed any answer. A local program that took port 8776 while the bridge was down received the token and could feed the agent arbitrary "status" text and file paths. | The token is never transmitted. Each request carries an HMAC over method, path, time, a single-use nonce and the body hash; each answer carries an HMAC over that nonce, the status and the body. The MCP server discards unsigned answers unread; the bridge rejects replays and stale requests. | `test/api.test.js`, `test/readonly.test.js` |
-| A5 | High | **A stored message could be rewritten.** Message ids are chosen by senders, and a second message with the same id replaced the stored row — text, sender and time. A group member could re-attribute or alter what someone else had said, as the agent would later read it. | Stored rows are immutable to everyone but their author: a re-delivery may fill in fields that were empty and changes nothing else; a message that re-uses someone else's id is stored beside the original under a derived id. | `test/ingest.test.js` |
-| A6 | High | **Blocklist gaps.** A blocked number that WhatsApp addressed by hidden id (LID) in a group was stored when the number appeared only in the "alt" field; a person blocked late kept their earlier group messages; numbers written with `+` or spaces never matched; name entries matched as substrings of numbers and JIDs; downloaded files were removed only at restart. | Entries are typed and validated at start-up (number / JID / name; bad entries stop the bridge). Numbers match whole numbers only, names match names only. Every number ↔ hidden-id pair WhatsApp reveals is recorded and a block applies to both. A late match erases the person's messages in every chat and the files downloaded for them, immediately. Status updates are attributed to their sender. | `test/blocklist.test.js`, `test/blocklist-entries.test.js` |
-| A7 | Medium | **Presence leaked.** Baileys sent a `<presence/>` stanza with no type on every credentials update that did not mention a name — which the server reads as "available" — and announced the owner's new name whenever it changed on the phone. | Credentials updates are completed with the stored identity before Baileys sees them, so it never finds a name change to announce. The one presence stanza ever sent is `unavailable`, on connect. | `test/wire.test.js` |
-| A8 | Medium | The egress guard checked hostnames at lookup time only: a caller-supplied `lookup` function, an options object with a getter, `dns.setServers`, a worker thread or `process.binding` got round it. Loopback and Unix sockets were open to the bridge process. | The guard checks the destination at connect time, by name, forces its own resolver onto every connection, and refuses addresses, loopback and Unix sockets (bridge), every direct DNS function, UDP, child processes, worker threads and native bindings. The MCP server runs under the same guard in "this machine only" mode. | `test/egress.test.js` |
-| A9 | Medium | Timestamps and counters from the network were stored as given: one value above 2^53 made every query touching that row throw. Names, mime types and file names were not flattened in every tool result, so they could forge lines. No limit on connections, on parallel downloads, on the size of one answer, or on disk use. | Numbers are bounded before storage and future timestamps replaced by arrival time. Every interpolated value goes through `oneLine` (which also removes bidirectional-override and zero-width characters). Connection cap 32, three downloads at a time, free-space floor, 200,000-character transcript cap. | `test/ingest.test.js`, `test/log.test.js`, `test/api.test.js` |
-| A10 | Low | The view handed to the rest of the bridge exposed Baileys' live event emitter (anything could be emitted into the library). A link attempt that was never completed counted as "linked". The pid lock was not atomic. Non-HTTP errors were echoed to API and MCP callers. The MCP server's database handle could write. A symbolic link planted inside the media directory was followed (only a program already running as the same user could plant one; nothing a sender controls can). | The view exposes `on`/`off` only. Linked means the account record exists; half-linked leftovers are moved aside. The lock is created with `O_EXCL` and stale locks are verified against `/proc`. Unexpected errors are reported by kind. The MCP server opens the database read-only with `query_only`, and exits if there is none rather than creating one. Downloads resolve links before reading or writing and refuse a path that leaves the media directory. | `test/readonly.test.js`, `test/daemon.test.js`, `test/api.test.js` |
-
-What the second audit tried and found sound: the token comparison and header handling,
-routing, the Host / Origin / Sec-Fetch-Site gates, body parsing and limits, the media path
-builder (fuzzed), the full-text query builder (no SQL injection: every statement is
-prepared, user text reaches SQLite only as a bound value or a quoted FTS token), ingest of
-malformed messages, argument validation in the MCP tools, the reconnect and pairing state
-machine (one pairing code per run, no automatic re-link), and `lockDown()` covering every
-function on the socket object.
+| 1 | **Nothing can use the API without the token, and a web page cannot reach it.** | The token is mandatory (≥ 32 chars) on every route; the bridge exits with status 78 before touching disk or network if it is missing. It is never transmitted: requests and answers are signed with it (see 4). Requests with an `Origin` or `Sec-Fetch-Site` header, a `Host` other than `127.0.0.1:<port>`/`localhost:<port>`, or a POST body that is not `application/json` are refused. There is no route that reads a file path. | `test/api.test.js`, `test/daemon.test.js` |
+| 2 | **No code path sends to a contact or a group.** | The API has two routes: `GET /status`, `POST /download`. The MCP server has no send tools. The Baileys socket is wrapped by `lockDown()` (`src/wa.js`): every function on it except `groupMetadata`, `requestPairingCode`, `end` and the narrow `askPhoneToResend` described below is replaced with one that throws, and the rest of the program only ever sees a frozen object with those four plus `ev` (through `on`/`off` only) and `user`. There is no read-only flag to turn off. | `test/readonly.test.js`, `test/api.test.js`, `test/daemon.test.js` |
+| 3 | **The library cannot be made to send either.** Left to itself, Baileys keeps every received message in a cache and re-sends one when it gets a "retry" receipt naming its id, so any contact or group member could make the account re-send a message. | The socket is configured so there is nothing to re-send and no way to send it (`src/socket.js`): the cache is off, `getMessage` returns nothing, and `patchMessageBeforeSending`, which every outgoing message passes through, refuses. The request to the owner's phone ("re-send what I could not read") is itself a message stanza; Baileys is never allowed to make it by itself. The bridge may make it under the conditions in the next section, and `WA_MCP_PHONE_RESEND=0` closes that too. | `test/wire.test.js` (the real library; a socket built without this hardening is run as a control and does re-send) |
+| 4 | **Neither side of the local API can be impersonated.** | Each request carries an HMAC over method, path, time, a single-use nonce and the body hash; each answer carries an HMAC over that nonce, the status and the body. The MCP server discards unsigned answers unread; the bridge rejects replays and stale requests. A program that takes the port while the bridge is down learns nothing and is believed about nothing. | `test/api.test.js`, `test/readonly.test.js` |
+| 5 | **Media is fetched from WhatsApp's media host only and written inside the media directory only.** | The bridge has its own downloader (`src/media.js`). The address is always `https://mmg.whatsapp.net` + the path from the message; a host named in the message is never used; redirects are errors. The file is authenticated with the message's key (the 10-byte HMAC WhatsApp appends) before it is kept. `safeMediaPath()` (`src/guards.js`) builds the file name from a sanitised id and a whitelisted extension and checks containment; links are resolved before reading or writing, and a path that leaves the media directory is refused. Files are streamed to a `.part` file with a size cap and renamed. All streams run in one pipeline, so any failure is an ordinary 502. Only the few fields a download needs are stored for a message, re-encoded and size-capped. | `test/media.test.js`, `test/api.test.js`, `test/daemon.test.js` |
+| 6 | **A login WhatsApp turned away is not retried in a loop, and linking is never automatic.** | `src/reconnect.js`: 401 / 403 / 411 / 440 / 500 stop the process (status 78). 405 (client version rejected) gets a lookup of the current version and one more login, then stops the same way (see "The version lookup after a 405"). Other drops back off 2 s → 5 min with jitter, one socket at a time. Linking happens only with `--login --phone`, the code is requested once per run, and a bridge that finds itself unlinked exits. Linked means the account record exists; half-linked leftovers are moved aside. See also "A refused login is not repeated". | `test/reconnect.test.js`, `test/daemon.test.js` |
+| 7 | **Message text cannot pose as structure.** | Transcript rendering marks continuation lines so a message cannot imitate another line. Every interpolated value (names, mime types, file names) goes through `oneLine`, which also removes bidirectional-override and zero-width characters. The MCP instructions tell the reader that transcript content is data. | `test/readonly.test.js`, `test/ingest.test.js`, `test/log.test.js` |
+| 8 | **A stored message cannot be rewritten by someone else.** Message ids are chosen by senders. | Stored rows are immutable to everyone but their author: a re-delivery may fill in fields that were empty and changes nothing else; a message that re-uses someone else's id is stored beside the original under a derived id. | `test/ingest.test.js` |
+| 9 | **The blocklist keeps a chat or person out of the database, including what was stored before the match.** | Persistent `blocked` table. Entries are typed and validated at start-up (number / JID / name; a bad entry stops the bridge). Numbers match whole numbers only; names match names only (saved name, WhatsApp name, group subject). Every number ↔ hidden-id (LID) pair WhatsApp reveals is recorded and a block applies to both. A late match erases the person's messages in every chat and the files downloaded for them, immediately, and truncates the WAL; reads filter as well. Status updates are attributed to their sender. | `test/blocklist.test.js` (scans the raw database files for the blocked text), `test/blocklist-entries.test.js` |
+| 10 | **The device never shows as online, typing or reading.** | There are no presence, typing or read-receipt calls. `markOnlineOnConnect` is `false`, so Baileys announces `unavailable` and acknowledges deliveries as `inactive`. Left to itself, Baileys also sends a `<presence/>` stanza with no type (which the server reads as "available") on a credentials update without a name, and announces the owner's new name when it changes on the phone. Here credentials updates are completed with the stored identity before Baileys sees them, so it never finds a name change to announce. The one presence stanza ever sent is `unavailable`, on connect. | `test/readonly.test.js`, `test/wire.test.js`, `test/daemon.test.js` |
+| 11 | **Keys, tokens, ids and message content do not reach the log.** A dependency of Baileys (libsignal) prints complete session records with `console.info` when a session is replaced, and Baileys' own warnings carry sender, message and group ids. | `src/quiet.js` makes `console` silent for the whole process, before anything else is loaded; the unit also discards stdout. `src/log.js` writes only Baileys' fixed description of an event, scrubbed of anything that looks like an id or number, plus the error's class and code. The log level is clamped to `warn` or quieter. Errors reach the log, the API and MCP callers by code, class name or kind only. | `test/log.test.js`, `test/wire.test.js`, `test/daemon.test.js` |
+| 12 | **The process connects to WhatsApp's hosts and nothing else.** | See "Outbound connections". Nothing is fetched at start-up or from any third party. The guard checks the destination at connect time, by name, forces its own resolver onto every connection, and refuses addresses, loopback and Unix sockets (bridge), every direct DNS function, UDP, child processes, worker threads and native bindings. The MCP server runs under the same guard in "this machine only" mode. | `test/egress.test.js`, `test/daemon.test.js` |
+| 13 | **Hostile values from the network cannot break queries or exhaust the machine.** | Numbers are bounded before storage and future timestamps are replaced by arrival time. Connection cap 32, three downloads at a time, a free-space floor, a 200,000-character transcript cap. Every SQL statement is prepared, and search text reaches SQLite only as a bound value or a quoted FTS token (`src/db.js`; by construction, not a test). | `test/ingest.test.js`, `test/api.test.js` |
+| 14 | **Local state is private, and one bridge runs at a time.** | `umask 077`; directories are forced to 0700 and files to 0600 on every start. The pid lock is created with `O_EXCL` and stale locks are verified against `/proc`. The MCP server opens the database read-only with `query_only`, and exits if there is none rather than creating one. | `test/readonly.test.js`, `test/daemon.test.js`, `test/api.test.js` |
+| 15 | **Dependencies are fixed.** | Pairing code only, so no QR dependency. Every dependency is pinned exactly. See "Dependencies". | `test/egress.test.js` |
 
 ## The one message this bridge can send
 
-Up to `bd4982a` the bridge could not produce a `<message>` stanza at all. The owner then
-decided to allow exactly one, because without it a message this device cannot decrypt, and
-that the sender's automatic retry does not repair, stays missing from the mirror for good.
+The bridge can produce exactly one kind of `<message>` stanza. Without it, a message this
+device cannot decrypt, and that the sender's automatic retry does not repair, would stay
+missing from the mirror for good.
 
 **What is sent.** When a message arrives that this device could not read, the bridge waits
 8 seconds (the sender's device is asked to encrypt again by the retry receipt, and often
@@ -95,7 +65,7 @@ chat, on the phone or anywhere else. No client, group or contact receives anythi
   number. Each of the two forms Baileys passes (bare, and wrapped for its own devices) is
   accepted once per request. Anything else — text, media, reactions, edits, deletions,
   receipts dressed as messages, a history request, the same request to another number, the
-  same request twice — throws `outbound message blocked`, as before.
+  same request twice — throws `outbound message blocked`.
 - Baileys would make this request by itself, on every decryption failure. It is not allowed
   to: the cache it consults answers "already asked" for every id. Only the bridge's own
   `askPhoneToResend` opens a request, for one message at a time.
@@ -103,16 +73,17 @@ chat, on the phone or anywhere else. No client, group or contact receives anythi
   at most one per message, ever. Nothing is asked for view-once messages (a phone never
   hands those to a linked device), for messages older than 14 days, for blocked chats or
   people, or for anything that arrived in a history batch.
-- `WA_MCP_PHONE_RESEND=0` turns it off. The gate is then the old one that refuses
-  everything, nothing is ever asked, and the bridge is back to sending no message of any
-  kind. `whatsapp_status` and `GET /status` say which mode is running.
+- `WA_MCP_PHONE_RESEND=0` turns it off. The gate then refuses everything, nothing is ever
+  asked, and the bridge sends no message of any kind. `whatsapp_status` and `GET /status`
+  say which mode is running.
 
 **The answer.** The phone replies with the message, encrypted to this device. The bridge
 acknowledges it like any other delivery from the account's own devices (a `peer_msg`
 receipt addressed to the account itself). The content is accepted only for a message the
 bridge asked about in the last 24 hours, and only the content: chat, sender, id and time
 stay as WhatsApp's server delivered them, so the answer cannot move a message into another
-chat or put it in someone else's mouth. From there it goes through the same path as every
+chat or put it in someone else's mouth. An answer nobody asked for becomes a message
+without a chat or id and is dropped. From there it goes through the same path as every
 other message, blocklist included.
 
 **Proof.** `test/wire.test.js` drives the pinned library over a loopback socket in three
@@ -138,20 +109,15 @@ confirming that a test fails.
   and receive nothing.
 - WhatsApp's server sees that a linked device sent its own phone a small peer message, as
   it does for every WhatsApp Web session. It cannot read it.
-- The bridge now accepts message content from the account's own phone, not only from the
+- The bridge accepts message content from the account's own phone, not only from the
   sender. Someone holding the owner's phone could already send as the owner; what they gain
   here is nothing more than supplying the content of a message the bridge asked about.
-- Whether a real phone answers this request could not be tested here (no real account was
-  used, by instruction). If it does not, the note stays "still missing".
-
-| # | Sev. | In `bd4982a` (and stock Baileys) | Now | Proof |
-|---|---|---|---|---|
-| A11 | Low | **An answer nobody asked for was stored.** A "here is the message you asked for" answer from any of the account's own devices was stored as an ordinary message, whether or not anything had been asked, with whatever chat, sender and text it claimed. Reaching this needs control of one of the owner's own devices. | The phone's answer is believed only for a message the bridge asked about, and only for its content. An unasked answer becomes a message without a chat or id and is dropped. | `test/wire.test.js` (forged answer), `test/phone.test.js` |
+- No test uses a real account, so the tests do not show whether a real phone answers this
+  request. If it does not, the note stays "still missing".
 
 ## Unreadable messages are counted
 
-Before this change a message the bridge could not read left no trace: no row, nothing to
-report. Now each one leaves a note in a table of its own (`gaps`): chat, message id, time
+Each message the bridge could not read leaves a note in a table of its own (`gaps`): chat, message id, time
 of arrival, the reason (`undecryptable`, `unavailable`, `view_once`), when the phone was
 asked, and when a readable copy arrived. No text, no sender, no error text, no keys. The
 message id is kept because it is the only way to recognise the readable copy when it comes;
@@ -208,9 +174,7 @@ There is no telemetry, no update check and no code loaded at run time from anywh
 
 ### The version lookup after a 405 (on by default, `WA_MCP_VERSION_LOOKUP=0` turns it off)
 
-Added at the owner's decision (2026-12-14): where the bridge can put a rejected client
-version right without a person, it should. Until `0.5.1` a 405 was retried for ever; in
-`0.5.1` it stopped the bridge until someone set `WA_MCP_WA_VERSION` by hand.
+Where the bridge can put a rejected client version right without a person, it does.
 
 | Property | How | Proof |
 |---|---|---|
@@ -230,20 +194,19 @@ nothing of it. It does not change what the bridge reads, stores or is able to se
 They can also keep the bridge waiting, by answering 5xx for ever: one request every five
 minutes and no login, which is also what a network outage looks like.
 
-What is not known: the real `sw.js` was never fetched in testing here (by instruction
-nothing in this repository's testing contacts WhatsApp). The format assumed is the one
+What the tests do not show: they never fetch the real `sw.js` (nothing in the test suite
+contacts WhatsApp). The format assumed is the one
 the pinned library's own lookup parses, with one addition: the number must be followed
 by `,` or `}`, as a value in that list is. If WhatsApp writes it differently the lookup
 reports "did not contain a version" and the bridge stops with 78; nothing worse. Whether WhatsApp serves that file to a request
-with these two headers through the target machine's proxy is first known there:
+with these two headers over your machine's route is first known there:
 `npm run check-version` answers it without touching the link. Whether WhatsApp treats a
-linked device differently after its announced version changes is also not known here.
+linked device differently after its announced version changes is not known.
 
 ### Through a proxy (`WA_MCP_PROXY=1`, off by default)
 
-Added at the owner's request, relayed by the operator of the target machine, whose only
-route out is an HTTP proxy. It changes the route of the connections above and nothing
-else: the same hosts, the same requests, the same traffic.
+For a machine whose only route out is an HTTP proxy. It changes the route of the
+connections above and nothing else: the same hosts, the same requests, the same traffic.
 
 Off (the default): `src/config.js` is the only place that reads `WA_MCP_PROXY`, and nothing
 reads `HTTPS_PROXY`, `ALL_PROXY` or any other proxy variable. The guard refuses a
@@ -275,7 +238,7 @@ The throwaway certificates under `test/fixtures/` exist so the tests can stand i
 WhatsApp's TLS on this machine. The authority's private key was deleted when they were
 made; nothing outside the tests trusts them, and the tests check that the bridge does not.
 
-## A refused login is not repeated (v0.7.0)
+## A refused login is not repeated
 
 Exit status 78 and `RestartPreventExitStatus=78` stop a service manager from restarting a
 bridge WhatsApp has refused. That holds only for as long as the manager remembers. On a
@@ -317,69 +280,37 @@ Not covered by tests here: a real service manager's absence is simulated by not 
 `ensure --dry-run` exists so that a machine can be looked at before anything is started
 there.
 
-What happened on the machine it was written for, an agent runtime without a usable service
-manager: the keeper itself behaved as described (clean stops, one start per `ensure`, no
-status 78, nothing held), and it still made things worse. That runtime keeps its machine
-only while a background step it knows about is running. A detached bridge did not count,
-so the machine was recycled after nearly every scheduled run and the bridge logged in more
-than three times an hour instead of 1.5. It was taken out of use there the same night; the
-bridge is started by the runtime's own background step again. The keeper is for a machine
-that stays up by itself, and README, "Run as a service", says how to check.
-
-One change of this version did help there, and it came out of the review, not out of the
-design. Under 0.6.0 the bridge on that machine stopped about once an hour on top of the
-machine replacements, about 37 restarts a day, and none of the hourly stops was ever noted
-with a signal. Under 0.7.0, started the same way, the hourly stops have not come back:
-15 restarts in the first 31 hours, all about two hours apart, which is the machine being
-replaced. The likely cause, not proven because the old output was not kept: 0.6.0 ended
-when whatever read its status lines went away, and 0.7.0 does not (`quiet.js`).
-
-### Reviewed before release
-
-v0.7.0 was reviewed adversarially by a second reader before anyone ran it. What that
-found, all fixed above and each with a test that fails without the fix:
-
-| Found | Fixed by |
-|---|---|
-| A proxy or TLS failure on the WhatsApp socket was taken for WhatsApp's "500 bad session": exit 78, advice to link again, and (new in this version) a refusal note. Present since v0.5.0 for the exit; the note would have made it permanent. | `transportFailure`; such failures reconnect |
-| A 405 left no note while its lookup was pending, so every restart repeated the rejected login. | the note is written when the 405 arrives, `pending` |
-| The keeper's 407 replacement keyed on text the real bridge never puts in `/status`. | `proxy_error` in `/status`; the keeper reads that |
-| The keeper's environment-file parser dropped lines it could not parse (a CRLF file lost its blocklist). | strict parsing, refusal with the line number |
-| After 5 starts the keeper gave up only until the next scheduled `ensure`: 5 starts every 10 minutes for ever. | a hold, as after 78 |
-| A keeper killed outright ended the bridge at its next log line (broken pipe). | the bridge logs through its own descriptor and ignores a missing reader |
-| `npm run acknowledge` needed the bridge's token and proxy settings, and answered "nothing on record" about a wrong, freshly created data directory. | handled first; creates nothing; names the directory; `keeper.mjs acknowledge` |
-| Keeper locks were honoured for any live process with the same number. | locks carry the holder's start time |
-| A relative `WA_MCP_DATA` meant different directories to `ensure` and to the bridge. | resolved against the checkout everywhere |
-| A replacement stopped the running bridge before checking that a new start was allowed, and also stopped bridges the keeper had not started. | all checks first; foreign bridges are left alone |
-| A damaged environment file could make Node print a setting's value in an error. | control characters refused; errors of starting a process are never printed |
+Its limit: the keeper starts the bridge detached, which helps only where the machine stays
+up by itself and leaves a detached process alone. README, "Run as a service", says how to
+check that on your machine.
 
 ## Dependencies
 
 Four direct dependencies, pinned: `baileys 7.0.0-rc14`, `@modelcontextprotocol/sdk 1.32.2`,
 `pino 10.3.1`, `zod 4.6.7`. 191 packages in the lockfile (161 used at run time), all from
-`registry.npmjs.org` with sha512 integrity. `npm audit` reports 0 vulnerabilities at every
-severity (run again on 2026-12-14 for this version). `npm ci --ignore-scripts` is sufficient: the only install scripts in the
+`registry.npmjs.org` with sha512 integrity. `npm audit` reported 0 vulnerabilities at every
+severity when these versions were pinned; run it again when you install. `npm ci --ignore-scripts` is sufficient: the only install scripts in the
 tree are a Node version check (baileys) and a version notice (protobufjs).
 
 - **baileys** is pinned to `7.0.0-rc14`, the build upstream used and the one reviewed here
-  (tarball hash checked, outbound calls inventoried as above). A stable 7.x line began on
-  2026-12-01 (7.0.0) and reached 7.2.1 on 2026-12-11, two days before this fork was built.
-  It was deliberately **not** adopted: it replaces the crypto and protocol packages with new
-  ones (`baileys-core`, `protococktail`, `libsignal` 7) that are days old and have not been
-  reviewed. Moving to it is a separate piece of work: review the new packages, then update
-  the pin and the inventory in `test/egress.test.js`. Do not `npm update` it in place.
-  Known issues in rc14, all found by the second audit rather than published anywhere (there
-  is no advisory against any Baileys version in the npm audit database): A1, A2 and A7
-  above. A brief read of 7.2.1 shows the bare-presence problem (A7) fixed upstream and the
-  retry handling reworked, with the message cache still on by default. This fork does not
-  depend on either: A1 and A7 are closed by configuration and checked on the wire against
-  the pinned build, and that check must be re-run against any other build before adopting it.
+  (tarball hash checked, outbound calls inventoried as above). The stable 7.x line (7.2.1
+  when this was pinned) is deliberately **not** adopted: it replaces the crypto and
+  protocol packages with new ones (`baileys-core`, `protococktail`, `libsignal` 7) that
+  have not been reviewed here. Moving to it is a separate piece of work: review the new
+  packages, then update the pin and the inventory in `test/egress.test.js`. Do not
+  `npm update` it in place.
+  Known issues in rc14, none of them published as an advisory: the re-send on a retry
+  receipt (3 above), the bare presence stanza (10) and the session records printed to the
+  console (11). A brief read of 7.2.1 shows the bare-presence problem fixed upstream and
+  the retry handling reworked, with the message cache still on by default. This bridge
+  does not depend on either: 3 and 10 are closed by configuration and checked on the wire
+  against the pinned build, and that check must be re-run against any other build before
+  adopting it.
 - **whatsapp-rust-bridge** (Baileys' crypto, WebAssembly) and **libsignal** were unpacked and
   checked at the pinned versions: no network imports, hashes match the lockfile.
 - **sharp**, **music-metadata**, **express**, **hono** and friends are transitive, used only by
   code paths this bridge never calls (sending media; the MCP SDK's HTTP transports).
-- `npm audit signatures` could not be run where this was built (the signature host was not
-  reachable). Worth running once on the target machine.
+- `npm audit signatures` was not part of these checks. Worth running once on your machine.
 
 ## What is stored, and how it is protected
 
@@ -406,7 +337,7 @@ host if the messages warrant it.
 - The bridge is not silent on the wire, and cannot be: it acknowledges deliveries (the
   sender sees "delivered"), answers undecryptable messages with a retry receipt, and
   maintains its own keys. README, "What WhatsApp sees", lists everything.
-- By the owner's decision the bridge sends one kind of message: the request to the
+- By design the bridge sends one kind of message: the request to the
   account's own phone described above. "Read-only" therefore means: nothing is ever sent to
   a client, a group or any contact, and no read receipt, typing or online signal exists.
   `WA_MCP_PHONE_RESEND=0` restores "no message of any kind".
@@ -435,15 +366,14 @@ host if the messages warrant it.
 - Stored message text is whatever senders wrote. The transcript format stops it from
   imitating structure; it cannot stop an agent from being persuaded by content.
 - Media that has expired from WhatsApp's servers cannot be downloaded.
-- WhatsApp retires client versions. A login with a retired one is refused with 405, and
-  until `0.5.1` this bridge retried that login for ever, every five minutes at the slowest.
-  It now reads the current version from `web.whatsapp.com` and logs in again, once; if
+- WhatsApp retires client versions. A login with a retired one is refused with 405. The
+  bridge then reads the current version from `web.whatsapp.com` and logs in again, once; if
   the answer is no use or that login is refused as well, it stops with status 78 and
   names `WA_MCP_WA_VERSION`, and until a person acts nothing is mirrored. While the
   lookup cannot get through at all it waits and asks again, without limit, and nothing
   is mirrored for that long either; `last_error` in `/status` says so, and nothing else
-  does: the process stays up, so a supervisor that only watches for exits will not notice. The lookup has only
-  been run against a stand-in (see above). Whatever restarts the service from outside (a
+  does: the process stays up, so a supervisor that only watches for exits will not notice.
+  The tests run the lookup against a stand-in only (see above). Whatever restarts the service from outside (a
   watchdog, a timer) must not restart it after status 78: that would repeat a refused
   login, or a logged-out or banned session, on a schedule. Each such restart would also
   buy one more lookup and one more login, which is exactly the loop the bridge avoids.
@@ -452,17 +382,12 @@ host if the messages warrant it.
   off. They cannot read or change what passes. If that proxy inspects TLS, the bridge will
   not connect through it at all; trusting such a proxy's certificate authority would hand
   it the media URLs and the encrypted protocol stream, and is deliberately not a setting.
-- Proxy mode was tested against a stand-in proxy and a stand-in TLS server on this machine
-  only. Whether a particular real proxy passes a long-lived WebSocket to WhatsApp, or
-  answers `CONNECT` in a way this code accepts, is first known on the target machine; the
-  bridge reports which of the two it was (`proxy: …`) without printing the address.
-- The systemd unit and the hardening drop-in were checked with `systemd-analyze` (syntax,
-  and an offline exposure score of 7.8 without and 1.8 with the drop-in) but not run under
-  a live systemd. Nothing in this repository's testing has been run against the real
-  WhatsApp service: by instruction, it used a fake socket and the real library on a
-  loopback socket only. First contact happened on the target machine. Its operator reports
-  (2026-12-14, commit `37258d6`) that the bundled client version was refused with 405, and
-  that with `WA_MCP_WA_VERSION` set the device linked and connected through the proxy.
-  That is their observation, not something tested here. The request to the phone is in
-  the same position: its shape is the library's own and is checked byte for byte against
-  a stand-in phone, but no real phone has answered one in any test.
+- The tests run proxy mode against a stand-in proxy and a stand-in TLS server only.
+  Whether a particular real proxy passes a long-lived WebSocket to WhatsApp, or answers
+  `CONNECT` in a way this code accepts, is first known on your machine; the bridge reports
+  which of the two it was (`proxy: …`) without printing the address.
+- The test suite never contacts WhatsApp: it uses a fake socket, and the real library on
+  a loopback socket. The request to the phone is in the same position: its shape is the
+  library's own and is checked byte for byte against a stand-in phone. The systemd unit
+  and the hardening drop-in were checked with `systemd-analyze` (syntax, and an offline
+  exposure score of 7.8 without and 1.8 with the drop-in), not under a running systemd.

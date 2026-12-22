@@ -29,7 +29,7 @@
 | A row sits In progress for hours | The session ended early | The front door sets it to "Needs <owner>" after 2 hours. Set it back to Queued and clear "Fired at" to run it again. |
 | The bridge keeps stopping and has to be restarted | It was started from a shell or from an agent's job, and that runtime ends background processes | Run it under a supervisor. On an ordinary Linux host use the `systemd` unit in [`../bridge/deploy/`](../bridge/deploy/). Where there is no service manager you can use, see [`../agents/front-door/files/jobs/whatsapp-bridge-watchdog.md`](../agents/front-door/files/jobs/whatsapp-bridge-watchdog.md): depending on the runtime, a scheduled job starts the bridge as a background step or calls `keeper.mjs ensure`. Never auto-restart after exit status 78. |
 | The bridge exits with status 78 | It needs a person, for example the phone logged the device out | See [`../bridge/README.md`](../bridge/README.md) |
-| The bridge logs a 405 at login | WhatsApp rejected the client version | From version 0.6.0 the bridge looks up the current version once and reconnects by itself |
+| The bridge logs a 405 at login | WhatsApp rejected the client version | The bridge looks up the current version once and reconnects by itself. If that login is refused too, it exits with status 78: see [`../bridge/README.md`](../bridge/README.md), "Client version (405)" |
 
 ## Undoing the setup
 

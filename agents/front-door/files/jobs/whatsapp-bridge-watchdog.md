@@ -6,19 +6,16 @@
 - How the job starts the bridge depends on the agent's runtime, and the wrong way costs
   logins to WhatsApp:
   - Where the runtime keeps its machine only while a background step that it knows about is
-    running, start the bridge as that kind of background step. The live setup is like this,
-    and the text below is written for it.
+    running, start the bridge as that kind of background step. The text below is written
+    for this case.
   - Where the machine stays up by itself and leaves a detached process alone, replace steps
     1 to 3 with one command per run, `node deploy/keeper.mjs ensure`, run in the bridge
     folder as an ordinary step. The header of that file says what each exit status means.
-  - To find out which you have, count the starts over a day. In the live setup the keeper
-    was tried first: the machine was recycled after every run, the bridge lived less than
-    15 minutes and logged in more than three times an hour, against 1.5 with the background
-    step. It was put back the same night.
-- Expect restarts you cannot prevent on such a runtime. The live one replaces the machine
-  about every two hours, so the bridge logs in about twelve times a day at best (it was
-  about 37 a day with bridge 0.6.0, which also stopped once an hour there). If that is too
-  many for your number, run the bridge on a host with `systemd`.
+  - To find out which you have, count the starts over a day. With the wrong one there is a
+    start for nearly every run.
+- Expect restarts you cannot prevent on a runtime that replaces its machine: each
+  replacement is one more login to WhatsApp. If that is too many for your number, run the
+  bridge on a host with `systemd`.
 - The run must finish quickly: check once, act, log, exit. Do not wait inside a run.
 
 ---

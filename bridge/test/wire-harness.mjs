@@ -9,7 +9,7 @@
 //
 // WIRE_MODE=bridge   the socket exactly as src/socket.js builds it, behind lockDown() — what the daemon runs by default
 // WIRE_MODE=strict   the same with WA_MCP_PHONE_RESEND=0: the owner's phone is never asked either
-// WIRE_MODE=control  the socket as it was configured before the second audit — shows the harness sees the problems
+// WIRE_MODE=control  a Baileys socket built the ordinary way, without this bridge's hardening — shows the harness sees the problems
 // WIRE_MODE=proxy    as "bridge", with WA_MCP_PROXY=1: Baileys keeps its real address (wss://web.whatsapp.com) and gets
 //                    there through the bridge's tunnel and a stand-in HTTP proxy on 127.0.0.1, which leads to the same
 //                    local endpoint behind a throwaway TLS certificate. Shows the route changes and nothing else does.

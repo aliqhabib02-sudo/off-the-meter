@@ -1,9 +1,9 @@
 # Front-door reference files
 
-The helper scripts and job instructions of the one front door this kit has been run with,
-cleaned of names, IDs and secrets. `python3 scripts/render.py` (at the top of the repository)
-fills in your values and writes a ready copy to `rendered/front-door/files/`. The folder
-`rendered/` is never committed, so the command is run on the machine that needs the copy.
+Reference helper scripts and job instructions for a front door. `python3 scripts/render.py`
+(at the top of the repository) fills in your values and writes a ready copy to
+`rendered/front-door/files/`. The folder `rendered/` is never committed, so the command is
+run on the machine that needs the copy.
 
 | File | What it is |
 |---|---|
@@ -35,23 +35,12 @@ On the machine the front-door agent runs on, after `scripts/render.py` has writt
    `python3 scripts/notion.py source <Action Items data source ID from values.txt>`.
 3. Create one scheduled job per file in `jobs/`, with the text under the line as its
    instructions. Start `scripts/socket_listener.py` as a long-running process.
-4. Give the agent [`../CONTRACT.md`](../CONTRACT.md) and [`../LESSONS.md`](../LESSONS.md).
+4. Give the agent [`../CONTRACT.md`](../CONTRACT.md) and [`../OPERATING-NOTES.md`](../OPERATING-NOTES.md).
 
-## What was changed from the files that run
+## Notes
 
-So that you know exactly how far "reference" goes:
-
-- **Credentials.** The live setup's agent runtime attaches credentials at send time from its
-  own secret store. That runtime-specific call is replaced by `scripts/credentials.py`, which
-  reads environment variables. If your runtime can attach credentials for you, use that
-  instead: a token the agent never holds is safer than one in its environment.
-- **Notion.** `notion.py` was moved to Notion API version 2025-09-03 (data sources), to match
-  the IDs this kit's board builder produces.
-- **Job texts.** Names, chats, projects and setup-specific clauses were replaced by the kit's
-  values or removed. The filing table is filled from your `config.json`.
-- **Left out.** The runtime's own connector description files and scheduler metadata, and one
-  job that belonged to an older agent-to-agent handoff flow.
-
-`slack_bot.py`, `notion.py` and `credentials.py` were run against Slack and Notion after these
-changes. `fire.py` was checked without making a start call. `socket_listener.py` and the job
-texts have not been run in their cleaned form.
+- **Credentials.** `scripts/credentials.py` reads environment variables. If your runtime can
+  attach credentials to a request for you, use that instead: a token the agent never holds is
+  safer than one in its environment.
+- **Notion.** `notion.py` uses Notion API version 2025-09-03 (data sources), to match the IDs
+  this kit's board builder produces.

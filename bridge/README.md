@@ -11,13 +11,13 @@ search and download attachments from that mirror over MCP.
 It cannot send to anyone. There is no message, reply, reaction, read-receipt, typing or
 presence code path in the daemon or the MCP server, no setting that adds one, and the
 WhatsApp library underneath is configured so that it has nothing to re-send and no way to
-send it. The single exception, added at the owner's request: when a message arrives that
+send it. The single exception: when a message arrives that
 this device cannot decrypt, the bridge asks **the account's own phone** for a copy. That
 request goes to the account's own number and nowhere else, carries no text, and can be
 switched off (`WA_MCP_PHONE_RESEND=0`). See [Unreadable messages](#unreadable-messages).
 
-Forked from [nelcolon/whatsapp-mcp](https://github.com/nelcolon/whatsapp-mcp) (MIT) at
-`f695dcc` and rewritten after two security reviews. What changed and why is in
+Based on [nelcolon/whatsapp-mcp](https://github.com/nelcolon/whatsapp-mcp) (MIT), rewritten
+to be read-only. What it guarantees, and which test proves each point, is in
 [SECURITY.md](SECURITY.md).
 
 ## What runs
@@ -58,7 +58,7 @@ cp -r ~/off-the-meter/bridge ~/whatsapp-mcp-hardened   # the service files expec
 cd ~/whatsapp-mcp-hardened
 npm ci --ignore-scripts            # exact versions from package-lock.json; no install scripts needed
 npm audit                          # expect: found 0 vulnerabilities
-npm test                           # 199 tests, about 3 minutes. Contacts nothing: a fake WhatsApp socket,
+npm test                           # a few minutes. Contacts nothing: a fake WhatsApp socket,
                                    # plus the real library pointed at a loopback socket on this machine.
 ```
 
@@ -87,9 +87,9 @@ install -m 600 .env.example ~/.config/whatsapp-bridge/env
 
 There is no read-only switch (it is always read-only) and no bind-address setting.
 **Client version (405).** WhatsApp stops accepting old WhatsApp Web versions, and answers
-a login with one by closing it with 405. The version bundled with the pinned library was
-already refused at this bridge's first real link (reported 2026-12-14), and whichever
-version is in use will be refused one day too. When that happens the bridge:
+a login with one by closing it with 405. The version bundled with the pinned library may
+already be one of them, and whichever version is in use will be refused one day too. When
+that happens the bridge:
 
 1. reads `https://web.whatsapp.com/sw.js`, over the same route as everything else
    (the proxy tunnel when `WA_MCP_PROXY=1`), and takes one number from it, the
@@ -240,12 +240,11 @@ commands; the header of the file has the details.
 **Check that it fits your machine before relying on it.** The keeper starts the bridge
 detached, which only helps where the machine stays up by itself and leaves a detached
 process alone. Some agent runtimes keep a machine only while a background step that they
-know about is running, and recycle it otherwise. On one of those a bridge started by the
-keeper was gone within minutes, and every scheduled `ensure` became one more login to
-WhatsApp: more than three an hour, against 1.5 when the runtime's own background step
-started `node src/bridge.js`. So count the `started the bridge` lines in the log over the
-first hours, and if there is one for nearly every scheduled run, stop using the keeper
-there (`keeper.mjs stop`) and start the bridge the way that runtime keeps alive.
+know about is running, and recycle it otherwise. There a bridge started by the keeper
+does not survive, and every scheduled `ensure` becomes one more login to WhatsApp. So
+count the `started the bridge` lines in the log over the first hours, and if there is one
+for nearly every scheduled run, stop using the keeper there (`keeper.mjs stop`) and start
+the bridge the way that runtime keeps alive.
 
 The environment file is read strictly, one `NAME=value` per line (`export`, quotes,
 blank lines and `#` comment lines are fine; anything after the `=` is the value,

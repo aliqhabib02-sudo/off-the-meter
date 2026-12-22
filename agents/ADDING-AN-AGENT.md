@@ -4,8 +4,8 @@ The kit is built around roles, not products. The Notion board and the Slack rule
 what model is behind an agent. An agent built on another vendor's model can take a role, or
 join as an extra worker, if it follows the same contract.
 
-Only one arrangement has been run for real: one front door, and a back office made of Claude
-Code scheduled tasks. Everything on this page beyond that is a design, not a tested setup.
+Only one arrangement is tested: one front door, and a back office made of Claude Code
+scheduled tasks. Everything on this page beyond that is a design.
 
 ## What every agent needs
 
