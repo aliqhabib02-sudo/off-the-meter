@@ -180,4 +180,7 @@ both. See [`NOTICE`](NOTICE).
 
 MIT License: [`LICENSE`](LICENSE).
 
+Questions, or want to work on this together? Open an issue, or write to
+<aliqhabib02@gmail.com>.
+
 Not affiliated with or endorsed by WhatsApp, Meta, Anthropic, Notion or Slack.

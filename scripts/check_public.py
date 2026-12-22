@@ -46,6 +46,8 @@ EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 EMAIL_OK_DOMAINS = ("example.com", "example.org", "example.net", "anthropic.com", "github.com",
                     "s.whatsapp.net", "g.us", "c.us", "lid", "broadcast", "newsletter", "call",
                     "users.noreply.github.com")
+# the one real address that is meant to be public: the maintainer's contact line in README.md
+EMAIL_OK_ADDRESSES = ("aliqhabib02@gmail.com",)
 
 PHONE = re.compile(r"(?<![\w.@/-])\+?\d{11,15}(?![\w-])")
 # numbers that are plainly made up, and number shapes that are not phone numbers
@@ -113,6 +115,8 @@ def main():
                     findings.append((rel, number, label, m.group(0)[:12] + "..."))
             if loose:
                 for m in EMAIL.finditer(line):
+                    if m.group(0).lower() in EMAIL_OK_ADDRESSES:
+                        continue
                     domain = m.group(0).rsplit("@", 1)[1].lower()
                     if not any(domain == d or domain.endswith("." + d) for d in EMAIL_OK_DOMAINS):
                         findings.append((rel, number, "e-mail address", m.group(0)))
