@@ -53,7 +53,12 @@ def load_config(path):
     except ImportError:
         pass
     except Exception:
-        raise ConfigError(f"timezone {tz!r} is not a time zone this machine knows")
+        try:
+            zoneinfo.ZoneInfo("Europe/London")
+        except Exception:
+            pass  # this machine has no time zone data at all, so the name cannot be checked here
+        else:
+            raise ConfigError(f"timezone {tz!r} is not a time zone this machine knows")
     out["timezone"] = tz
     prefix = cfg.get("id_prefix", "ACT")
     if not isinstance(prefix, str) or not re.fullmatch(r"[A-Z]{1,8}", prefix):
@@ -85,9 +90,13 @@ def load_config(path):
         raise ConfigError("areas must be a list with at least one area")
     seen_areas, seen_projects, clean = set(), set(), []
     for a in areas:
+        if not isinstance(a, dict):
+            raise ConfigError("every entry in areas must be an object with a name and a list of projects")
         aname = _name(a.get("name"), "an area name")
         if aname.lower() in seen_areas:
             raise ConfigError(f"area {aname!r} is listed twice")
+        if aname.lower() in seen_projects:
+            raise ConfigError(f"the name {aname!r} is used twice; every area and project needs its own name")
         seen_areas.add(aname.lower())
         color = a.get("color", "default")
         if color not in COLORS:
@@ -97,6 +106,8 @@ def load_config(path):
             raise ConfigError(f"area {aname!r} needs at least one project")
         plist = []
         for p in projects:
+            if not isinstance(p, dict):
+                raise ConfigError(f"area {aname!r}: every project must be an object with a name and a 'what'")
             pname = _name(p.get("name"), f"a project name in {aname!r}")
             if pname.lower() in seen_projects or pname.lower() in seen_areas:
                 raise ConfigError(f"the name {pname!r} is used twice; every area and project needs its own name")

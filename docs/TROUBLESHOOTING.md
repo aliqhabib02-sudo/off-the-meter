@@ -8,10 +8,11 @@
 | `build_board.py`: HTTP 401 | Wrong or missing Notion token | Set `NOTION_TOKEN`, or save the token as a network secret for `api.notion.com` |
 | `build_board.py`: "prefix is already in use" | Another database in the workspace uses that ID prefix | Change `id_prefix` in `config.json` and run again |
 | `build_board.py` stopped halfway | Network or rate limit | Run the same command again. It continues where it stopped and creates nothing twice. |
+| `build_board.py`: "This page already holds a board" | `ids.json` is not in this folder, for example because setup ran in another session | Copy `config.json` and `ids.json` back from the Notion page Setup record and run again |
 | You no longer have `config.json` or `ids.json` | They live only where setup ran | Copy both back from the Notion page Setup record, inside the board's page |
 | `selftest.py`: Slack `invalid_auth` | Wrong or missing Slack token | Set `SLACK_BOT_TOKEN`, or save the token as a network secret for `slack.com` |
 | `selftest.py`: "the bot is not in #…" | The bot was not invited | In the channel: `/invite @Back Office` |
-| `selftest.py`: `channel_not_found` | Wrong channel ID, or the bot is not in that private channel | Copy the ID again from the channel's About tab; invite the bot |
+| `selftest.py`: `channel_not_found` | Wrong channel ID, the bot is not in the channel, or the channel is public (the bots can only see private channels) | Copy the ID again from the channel's About tab; invite the bot; use a private channel |
 | `render.py --strict` fails on `SLACK_OWNER_USER_ID` | Your Slack member ID is not in `config.json` | In Slack: your profile → `⋮` → Copy member ID; put it in `slack_owner_user_id` |
 | `render.py` lists placeholders without a value | Something is not filled in yet | Add it to `config.json` (channel ID, task ID) or run `build_board.py` first |
 

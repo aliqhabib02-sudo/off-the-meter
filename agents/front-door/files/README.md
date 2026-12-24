@@ -8,9 +8,9 @@ run on the machine that needs the copy.
 | File | What it is |
 |---|---|
 | `scripts/credentials.py` | Where the scripts get their tokens. **The one file to adapt to your runtime.** |
-| `scripts/fire.py` | Starts a back-office session for the named rows. Refuses anything that is not a row number. |
-| `scripts/notion.py` | Small Notion helper: search, query, create and update rows, read and append page content |
-| `scripts/slack_bot.py` | Posts to and reads the team channel as the front-door bot |
+| `scripts/fire.py` | Starts a back-office session for the named rows. Refuses anything that is not a row number. Exit status 0 only when a session was started. |
+| `scripts/notion.py` | Small Notion helper: search, query, create and update rows, read and append page content. `query` returns every matching row in a short form (page ID, link, plain property values) and says whether the list is complete. |
+| `scripts/slack_bot.py` | Posts to and reads the team channel as the front-door bot: `history` for the channel's own messages, `replies` for the replies in one thread |
 | `scripts/socket_listener.py` | Keeps a Socket Mode connection open and writes the channel's events to `state/slack-events.jsonl` |
 | `jobs/whatsapp-action-poller.md` | The main job: every 15 minutes, turn new messages into rows and start the back office |
 | `jobs/morning-brief-merge.md` | Once a day: one brief for the human, the "needs you" list first |

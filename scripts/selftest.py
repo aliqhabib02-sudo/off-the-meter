@@ -79,7 +79,9 @@ def main():
             if ch.get("name") != cfg["slack_channel_name"]:
                 print(f"note  the channel is called #{ch.get('name')}, the config says #{cfg['slack_channel_name']}")
         else:
-            report(False, f"Slack: cannot see channel {channel}: {d.get('error')}. Invite the bot to the channel.")
+            error = d.get("error")
+            hint = " Check the channel ID, that the channel is private, and that the bot was invited to it." if error == "channel_not_found" else ""
+            report(False, f"Slack: cannot see channel {channel}: {error}.{hint}")
 
     if args.queue and ok:
         o, b = cfg["owner_name"], cfg["back_office_name"]
