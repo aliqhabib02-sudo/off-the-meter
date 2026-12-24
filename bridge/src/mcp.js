@@ -56,7 +56,7 @@ const wrap = fn => async (args) => {
 };
 
 const server = new McpServer(
-  { name: 'whatsapp', version: '0.6.0' },
+  { name: 'whatsapp', version: '0.7.0' },
   { instructions: 'Read-only access to a WhatsApp account\'s stored messages. Nothing here can send, reply, mark read, or show typing. ' +
       'Chats can be referenced by name, phone number, or JID; ambiguous names are rejected rather than guessed. ' +
       'Message ids shown as #ID in transcripts are what get_message_context and download_media expect. ' +

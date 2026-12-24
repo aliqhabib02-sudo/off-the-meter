@@ -273,12 +273,19 @@ def main():
         kit.die("The parent page is in the trash.")
     if not ids:
         # no ids.json: make sure this page does not already hold a board, or a second one would be built
-        kids = must(*notion("GET", f"/blocks/{parent}/children?page_size=100"), "Reading the parent page's content")
-        for block in kids.get("results", []):
-            if block.get("type") == "child_database" and block["child_database"].get("title") == "Action Items":
-                kit.die(f"This page already holds a board, but {args.ids} was not found, so a second board would be built.\n"
-                        "Restore config.json and ids.json from the page \"Setup record\" inside it and run this again,\n"
-                        "or choose an empty page.")
+        # the rules text alone is close to 100 blocks, so every page of the list is read
+        cursor = ""
+        while True:
+            kids = must(*notion("GET", f"/blocks/{parent}/children?page_size=100" + (f"&start_cursor={cursor}" if cursor else "")),
+                        "Reading the parent page's content")
+            for block in kids.get("results", []):
+                if block.get("type") == "child_database" and block["child_database"].get("title") == "Action Items":
+                    kit.die(f"This page already holds a board, but {args.ids} was not found, so a second board would be built.\n"
+                            "Restore config.json and ids.json from the page \"Setup record\" inside it and run this again,\n"
+                            "or choose an empty page.")
+            cursor = kids.get("next_cursor") if kids.get("has_more") else ""
+            if not cursor:
+                break
 
     projects = [(a, p) for a in cfg["areas"] for p in a["projects"]]
     if args.dry_run:

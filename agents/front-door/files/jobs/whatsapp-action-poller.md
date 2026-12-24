@@ -12,7 +12,7 @@ Setup: the bridge's database is whatsapp.db in the bridge's data folder (open it
 
 {{FILING_TABLE}}
 
-No fit: set Area only, leave Project empty, never invent a name. Sort notes page {{NOTION_SORT_NOTES_PAGE_ID}}: one bullet per topic or {{ID_PREFIX}} number the weekly sort should look at. Notion helper: python3 scripts/notion.py (Action Items data source {{NOTION_ACTION_ITEMS_DS_ID}}). Start helper: python3 scripts/fire.py {{ID_PREFIX}}-n ... (real row numbers only). Slack: python3 scripts/slack_bot.py post {{SLACK_CHANNEL_ID}} "...". State lives in state/.
+No fit: set Area only, leave Project empty, never invent a name. Sort notes page {{NOTION_SORT_NOTES_PAGE_ID}}: one bullet per topic or {{ID_PREFIX}} number the weekly sort should look at. Notion helper: python3 scripts/notion.py (Action Items data source {{NOTION_ACTION_ITEMS_DS_ID}}). Start helper: python3 scripts/fire.py {{ID_PREFIX}}-n ... (real row numbers only). Slack: python3 scripts/slack_bot.py post {{SLACK_CHANNEL_ID}} "...". New messages in the channel, replies in threads included, are in state/slack-events.jsonl while the listener runs; without it, read them with python3 scripts/slack_bot.py history {{SLACK_CHANNEL_ID}} and, for each thread that has replies, python3 scripts/slack_bot.py replies {{SLACK_CHANNEL_ID}} <thread ts>. State lives in state/.
 
 Steps:
 1. Bridge and Slack listener healthy; restart the listener if it is dead. A bridge that stopped with exit status 78 (logged out, restricted, replaced): report to {{OWNER_NAME}}, never restart it, never re-pair.

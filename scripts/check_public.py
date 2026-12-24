@@ -38,6 +38,7 @@ SECRETS = [
     ("environment ID", re.compile(r"\benv_[A-Za-z0-9]{16,}")),
     ("Slack ID", re.compile(r"\b[CUWGB]0[A-Z0-9]{8,10}\b")),
     ("Notion ID", re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")),
+    ("Notion page link", re.compile(r"\bnotion\.(?:so|site)/[^\s)\"']*[0-9a-f]{32}")),
 ]
 
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
@@ -107,7 +108,7 @@ def main():
             if rel == SELF:
                 continue
             for label, pattern in SECRETS:
-                if label in ("Slack ID", "Notion ID") and not loose:
+                if label in ("Slack ID", "Notion ID", "Notion page link") and not loose:
                     continue
                 for m in pattern.finditer(line):
                     if label == "Slack ID" and "0123ABC" in m.group(0):

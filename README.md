@@ -93,7 +93,7 @@ working board and back office. Steps 5 and 6 add WhatsApp and the front door.
 
 Rather do it yourself? [`SETUP-MANUAL.md`](SETUP-MANUAL.md) has the same steps for a person.
 
-### The five tokens
+### The six tokens
 
 Each is copied from the page that shows it straight into the place that keeps it. None goes
 into a chat, a file in a repository or Slack.
@@ -103,7 +103,8 @@ into a chat, a file in a repository or Slack.
 | Back-office Notion secret | The integration `AI Team Back Office` | The secure form in step 4 | Step 4 |
 | Back-office Slack bot token (`xoxb-`) | The Slack app `AI Team Back Office` → Install App | The secure form in step 4 | Step 4 |
 | Front-door Notion secret | The integration `AI Team Front Door` | The front-door agent's secret store | Step 6 |
-| Front-door Slack bot token (`xoxb-`) and app-level token (`xapp-`) | The Slack app `AI Team Front Door` | The front-door agent's secret store | Step 6 |
+| Front-door Slack bot token (`xoxb-`) | The Slack app `AI Team Front Door` → Install App | The front-door agent's secret store | Step 6 |
+| Front-door Slack app-level token (`xapp-`) | The Slack app `AI Team Front Door` → Basic Information → App-Level Tokens | The front-door agent's secret store | Step 6 |
 | Start token | The scheduled task **Back office** → Edit → Trigger → API → Generate token. Shown once. | The front-door agent's secret store | Step 6 |
 
 ### The WhatsApp number
@@ -150,8 +151,10 @@ yet tested.
 - **Back-office instructions.** Checked on a board built by this kit with a sweep that worked
   a queued row to Review. Not checked in this form: a start that names rows, Google Sheets and
   Docs as results, code rows, the approval paths.
-- **Front-door files.** The Slack and Notion helpers were run against both services. The
-  start helper, the Slack listener, the job texts and the Socket Mode manifest were not.
+- **Front-door files.** The helper scripts (Notion, Slack, the start call, the Slack listener)
+  were checked against local stand-ins for those services. In their present form they have
+  not been run against Notion, Slack or the start endpoint themselves; an earlier form of the
+  Notion and Slack helpers was. The job texts and the Socket Mode manifest were not tested.
 - **Agents other than Claude.** Designed, not tested.
 
 The bridge has to run under something that keeps it alive. On an ordinary Linux host that is
